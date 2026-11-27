@@ -48,6 +48,8 @@ const Products = lazy(() => import('./pages/Products.jsx'))
 const Provisioning = lazy(() => import('./pages/Provisioning.jsx'))
 const Savings = lazy(() => import('./pages/Savings.jsx'))
 const Screening = lazy(() => import('./pages/Screening.jsx'))
+const SetPassword = lazy(() => import('./pages/SetPassword.jsx'))
+const ChangeTemporaryPassword = lazy(() => import('./pages/ChangeTemporaryPassword.jsx'))
 const Settings = lazy(() => import('./pages/Settings.jsx'))
 const Spreadsheets = lazy(() => import('./pages/Spreadsheets.jsx'))
 const Till = lazy(() => import('./pages/Till.jsx'))
@@ -68,7 +70,7 @@ function RequireRight({ rights, children }) {
 }
 
 export default function App() {
-  const { status } = useAuth()
+  const { status, user } = useAuth()
   const { pathname } = useLocation()
 
   // The borrower portal stands apart from the staff application: its own sign-in,
@@ -79,6 +81,15 @@ export default function App() {
         <Routes>
           <Route path="/apply" element={<Apply />} />
         </Routes>
+      </Suspense>
+    )
+  }
+  // Choosing a password from an invitation or reset link: before the session
+  // check, so it works whoever is (or is not) signed in on this browser.
+  if (pathname === '/set-password') {
+    return (
+      <Suspense fallback={<Loading what="Opening your link" />}>
+        <SetPassword />
       </Suspense>
     )
   }
@@ -94,6 +105,14 @@ export default function App() {
 
   if (status === 'loading') return <Loading what="Restoring your session" />
   if (status !== 'signed-in') return <Login />
+  // A temporary password an administrator gave: their own first, then the system.
+  if (user?.must_change_password) {
+    return (
+      <Suspense fallback={<Loading what="Opening" />}>
+        <ChangeTemporaryPassword />
+      </Suspense>
+    )
+  }
 
   return (
     <OrgProvider>

@@ -37,21 +37,37 @@ test('a right granted on the Users page takes effect for that user', async ({ pa
   const username = `e2e_${unique()}`
   const password = 'Kopje-Sunrise-2026'
 
-  // An administrator adds a user with nothing ticked: read only.
+  // An administrator adds a user with nothing ticked: read only. Nobody types a
+  // password for them; saving makes an invitation link.
   await signIn(page, USERS.admin)
   await page.goto('/users')
   await page.getByRole('button', { name: 'New user' }).click()
   let dialog = page.getByRole('dialog', { name: 'New user' })
   await dialog.getByLabel('Username').fill(username)
   await dialog.getByLabel('Full name').fill('End To End')
-  await dialog.getByLabel('Password').fill(password)
+  await expect(dialog.getByLabel(/password/i)).toHaveCount(0)
   await expect(dialog.getByRole('checkbox', { name: /Loan applications/ })).not.toBeChecked()
   await dialog.getByRole('button', { name: 'Save user' }).click()
   // The dialog closes only once the save succeeded. Not the toast: a second save can
   // land while the first one's toast is still showing, and then there are two.
   await expect(dialog).toBeHidden()
+  const invitation = page.getByRole('dialog', { name: `Invitation for ${username}` })
+  const link = await invitation.getByLabel(/invitation link/i).inputValue()
+  expect(link).toContain('/set-password#')
+  await invitation.getByRole('button', { name: 'Done' }).click()
   const row = page.getByRole('table', { name: 'Users' }).getByRole('row').filter({ hasText: username })
   await expect(row).toContainText('Read only')
+  await expect(row).toContainText('Invited')
+
+  // They open the link and choose their own password.
+  const invited = await (await browser.newContext()).newPage()
+  await invited.goto(`/set-password#${link.split('#')[1]}`)
+  await expect(invited.getByRole('heading', { name: 'Welcome, End To End' })).toBeVisible()
+  await invited.getByLabel('New password').fill(password)
+  await invited.getByLabel('Type it again').fill(password)
+  await invited.getByRole('button', { name: 'Set my password' }).click()
+  await expect(invited.getByRole('heading', { name: 'Password set' })).toBeVisible()
+  await invited.context().close()
 
   // Signed in, they cannot start an application.
   const user = await pageAs(browser, { username, password })

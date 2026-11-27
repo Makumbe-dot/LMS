@@ -48,6 +48,10 @@ urlpatterns = [
     re_path(r"^users/rights/?$", auth.rights),
     re_path(r"^users/?$", auth.users),
     re_path(r"^users/(?P<user_id>\d+)/?$", auth.user_detail),
+    re_path(r"^users/(?P<user_id>\d+)/password-link/?$", auth.user_password_link),
+    re_path(r"^auth/password/forgot/?$", auth.password_forgot),
+    re_path(r"^auth/password/link/?$", auth.password_link_check),
+    re_path(r"^auth/password/set/?$", auth.password_link_set),
 
     # ---- organisation
     re_path(r"^branches/?$", org.branches),

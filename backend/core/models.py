@@ -500,6 +500,12 @@ class User(AbstractBaseUser, PermissionsMixin):
     mfa_enabled = models.BooleanField(default=False)
     mfa_last_step = models.BigIntegerField(null=True, blank=True)
 
+    # Set when an administrator types this user's password (a new account's first
+    # password, or a reset): the administrator knows it, so it is temporary. Until
+    # the user changes it, the API answers nothing but the password change itself
+    # (core/authentication.py). Cleared by changing it, or by setting one from a link.
+    must_change_password = models.BooleanField(default=False)
+
     objects = UserManager()
 
     USERNAME_FIELD = "username"

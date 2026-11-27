@@ -96,6 +96,109 @@ describe('the Users page', () => {
     expect(body.approval_limit).toBe('750')
   })
 
+  it('adds a user without a password and shows the invitation link to pass on', async () => {
+    stubApi({ get: { '/api/users/rights': CATALOGUE, '/api/users': USERS } })
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({
+      id: 9,
+      username: 'chipo',
+      password_set: false,
+      password_link: {
+        url: 'https://lms.example.com/set-password#abc',
+        kind: 'invite',
+        expires_in: '3 days',
+        sent: false,
+        note: 'Email and SMS are not connected on this server yet, so nothing was sent.',
+      },
+    })
+    renderPage(<Users />)
+    await userEvent.click(await screen.findByRole('button', { name: 'New user' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New user' })
+    expect(within(dialog).getByLabelText(/^Temporary password/)).toHaveValue('')
+    await userEvent.type(within(dialog).getByLabelText('Username'), 'chipo')
+    await userEvent.type(within(dialog).getByLabelText('Full name'), 'Chipo Dube')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save user' }))
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalled())
+    const [path, body] = postSpy.mock.calls[0]
+    expect(path).toBe('/api/users')
+    expect(body.password ?? null).toBeNull()
+
+    const invitation = await screen.findByRole('dialog', { name: 'Invitation for chipo' })
+    expect(within(invitation).getByLabelText(/their invitation link/i)).toHaveValue(
+      'https://lms.example.com/set-password#abc',
+    )
+    expect(within(invitation).getByRole('status')).toHaveTextContent(/not connected/)
+    expect(within(invitation).getByText(/expires in 3 days/)).toBeInTheDocument()
+  })
+
+  it('sends an existing user a reset link instead of taking a password', async () => {
+    stubApi({ get: { '/api/users/rights': CATALOGUE, '/api/users': USERS } })
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({
+      url: 'https://lms.example.com/set-password#xyz',
+      kind: 'reset',
+      expires_in: '1 hour',
+      sent: true,
+      note: 'Sent by SMS to 0771000001.',
+    })
+    renderPage(<Users />)
+    await userEvent.click(await screen.findByText('tendai'))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit tendai' })
+    expect(within(dialog).getByLabelText(/^Set a temporary password/)).toHaveValue('')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Send a password reset link' }))
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith('/api/users/2/password-link'))
+    const sent = await screen.findByRole('dialog', { name: 'Password link for tendai' })
+    expect(within(sent).getByRole('status')).toHaveTextContent('Sent by SMS to 0771000001.')
+  })
+
+  it('adds a user with a suggested temporary password, and no invitation', async () => {
+    stubApi({ get: { '/api/users/rights': CATALOGUE, '/api/users': USERS } })
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValue({
+      id: 9,
+      username: 'gamu',
+      password_set: true,
+      must_change_password: true,
+    })
+    renderPage(<Users />)
+    await userEvent.click(await screen.findByRole('button', { name: 'New user' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New user' })
+    await userEvent.type(within(dialog).getByLabelText('Username'), 'gamu')
+    await userEvent.type(within(dialog).getByLabelText('Full name'), 'Gamu')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Suggest one' }))
+    const suggested = within(dialog).getByLabelText(/^Temporary password/).value
+    expect(suggested).toMatch(/^[A-Z][a-z]+-[A-Z][a-z]+-\d{4}$/)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save user' }))
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalled())
+    expect(postSpy.mock.calls[0][1].password).toBe(suggested)
+    expect(await screen.findByText(/give them the temporary password/i)).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /invitation/i })).toBeNull()
+  })
+
+  it('marks someone still on a temporary password', async () => {
+    stubApi({
+      get: {
+        '/api/users/rights': CATALOGUE,
+        '/api/users': [...USERS, { ...USERS[2], id: 6, username: 'sarah', must_change_password: true }],
+      },
+    })
+    renderPage(<Users />)
+    const row = (await screen.findByText('sarah')).closest('tr')
+    expect(within(row).getByText('Temporary password')).toBeInTheDocument()
+  })
+
+  it('marks someone who has not chosen a password yet as invited', async () => {
+    stubApi({
+      get: {
+        '/api/users/rights': CATALOGUE,
+        '/api/users': [...USERS, { ...USERS[2], id: 5, username: 'nyasha', password_set: false }],
+      },
+    })
+    renderPage(<Users />)
+    const row = (await screen.findByText('nyasha')).closest('tr')
+    expect(within(row).getByText('Invited')).toBeInTheDocument()
+  })
+
   it('hides the ticks for an administrator, who holds every right', async () => {
     setUp()
     await userEvent.click(await screen.findByText('board'))

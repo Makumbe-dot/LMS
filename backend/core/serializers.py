@@ -91,11 +91,14 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["id", "username", "full_name", "role", "rights", "approval_limit", "is_active",
-                  "branch_id", "branch_name", "phone", "email", "mfa_enabled"]
-        read_only_fields = ["mfa_enabled"]
+                  "branch_id", "branch_name", "phone", "email", "mfa_enabled",
+                  "must_change_password"]
+        read_only_fields = ["mfa_enabled", "must_change_password"]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        # False until an invited user has chosen their password.
+        data["password_set"] = instance.has_usable_password()
         # What the user can actually do: every right for an administrator, in the
         # catalogue's order otherwise, and nothing stale from an old right.
         data["rights"] = instance.effective_rights()
@@ -159,7 +162,9 @@ class PasswordPolicyMixin:
 
 
 class UserCreateSerializer(PasswordPolicyMixin, serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True)
+    # Left out, the user is sent an invitation link and chooses their own.
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True,
+                                     allow_null=True, trim_whitespace=False)
     role = serializers.ChoiceField(choices=Role.choices, default=Role.USER)
     rights = RightsField(required=False, default=list)
 
@@ -182,6 +187,10 @@ class UserCreateSerializer(PasswordPolicyMixin, serializers.ModelSerializer):
         return data
 
     def create(self, validated):
+        # No password: an unusable one, so nothing signs in until they choose theirs.
+        validated["password"] = validated.get("password") or None
+        # A password the administrator typed is one they know: temporary.
+        validated["must_change_password"] = bool(validated["password"])
         return User.objects.create_user(**validated)
 
 
@@ -203,6 +212,18 @@ class UserUpdateSerializer(PasswordPolicyMixin, serializers.Serializer):
 
     def validate_password(self, value):
         return self._check_password(value, user=self.context.get("target_user"))
+
+
+class PasswordForgotSerializer(serializers.Serializer):
+    identifier = serializers.CharField(max_length=120)
+
+
+class PasswordLinkSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=500)
+
+
+class PasswordLinkSetSerializer(PasswordLinkSerializer):
+    password = serializers.CharField(trim_whitespace=False, max_length=200)
 
 
 class ChangePasswordSerializer(PasswordPolicyMixin, serializers.Serializer):

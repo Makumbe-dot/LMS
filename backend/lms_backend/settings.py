@@ -196,6 +196,8 @@ REST_FRAMEWORK = {
     "NUM_PROXIES": int(env("NUM_PROXIES", "0")),
     "DEFAULT_THROTTLE_RATES": {
         "login": env("THROTTLE_LOGIN", "20/min"),
+        # "Forgot your password?", per calling address: each one can send an SMS.
+        "password_reset": env("THROTTLE_PASSWORD_RESET", "10/hour"),
         "inbound_payments": env("THROTTLE_INBOUND_PAYMENTS", "600/min"),
         "portal": env("THROTTLE_PORTAL", "120/min"),
         "portal_login": env("THROTTLE_PORTAL_LOGIN", "10/min"),
@@ -255,6 +257,14 @@ ALLOWED_UPLOAD_TYPES = env_list(
 # Account lockout after repeated bad passwords
 LOGIN_MAX_ATTEMPTS = int(env("LOGIN_MAX_ATTEMPTS", "5"))
 LOGIN_LOCKOUT_MINUTES = int(env("LOGIN_LOCKOUT_MINUTES", "15"))
+
+# Links for staff to choose their own password (services/password_links.py): an
+# invitation when an account is made, a reset from "Forgot your password?".
+PASSWORD_INVITE_HOURS = int(env("PASSWORD_INVITE_HOURS", "72"))
+PASSWORD_RESET_MINUTES = int(env("PASSWORD_RESET_MINUTES", "60"))
+# The address people open the system at, for those links, e.g. https://lms.example.com.
+# Blank: https:// and the first ALLOWED_HOSTS name in production.
+PUBLIC_URL = env("PUBLIC_URL", "")
 
 # ---------------------------------------------------------------- api schema
 SPECTACULAR_SETTINGS = {

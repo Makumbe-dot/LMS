@@ -1206,11 +1206,13 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
   background:
     radial-gradient(42% 38% at 18% 12%, var(--glow-a), transparent 70%),
     radial-gradient(46% 42% at 85% 92%, var(--glow-b), transparent 70%);
-  animation: scene-drift 18s ease-in-out infinite alternate;
+  animation: scene-drift 9s ease-in-out infinite alternate;
 }
 .login-scene::after {
   content: ''; position: absolute; inset: 0;
   background: var(--brand-rings) no-repeat right -160px bottom -90px / 1000px auto;
+  transform-origin: 85% 95%;
+  animation: rings-breathe 7s ease-in-out infinite alternate;
 }
 /* four moods of the same two colours: where the orange leads, where the red does */
 .scene-dawn   { --glow-a: rgba(248, 112, 0, 0.55);   --glow-b: rgba(192, 0, 0, 0.5); }
@@ -1219,40 +1221,46 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 .scene-meadow { --glow-a: rgba(240, 74, 0, 0.45);    --glow-b: rgba(255, 150, 40, 0.42); }
 .login-photo {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55;
-  animation: scene-zoom 22s ease-in-out infinite alternate;
+  animation: scene-zoom 12s ease-in-out infinite alternate;
 }
 .login-orb {
   position: absolute; border-radius: 50%; filter: blur(40px); opacity: .5;
   background: var(--glow-a); width: 360px; height: 360px; left: -80px; top: 30%;
-  animation: orb-float 16s ease-in-out infinite alternate;
+  animation: orb-float 8s ease-in-out infinite alternate;
 }
 .login-orb.orb-2 {
   background: var(--glow-b); width: 420px; height: 420px; left: auto; right: -120px; top: -140px;
-  animation-duration: 21s; animation-delay: -6s;
+  animation-duration: 10s; animation-delay: -3s;
 }
+/* Durations that share no common beat, so the motion never visibly repeats. */
 .login-swoosh {
-  position: absolute; opacity: .22; animation: shape-float 14s ease-in-out infinite alternate;
+  position: absolute; opacity: .26; animation: shape-float 6s ease-in-out infinite alternate;
 }
 .login-swoosh.swoosh-1 { right: 4%; top: 13%; }
-.login-swoosh.swoosh-2 { right: 30%; top: 47%; animation-duration: 11s; animation-delay: -4s; }
-.login-swoosh.swoosh-3 { right: 16%; bottom: 20%; animation-duration: 17s; animation-delay: -9s; }
+.login-swoosh.swoosh-2 { right: 30%; top: 47%; animation-duration: 5s; animation-delay: -2s; }
+.login-swoosh.swoosh-3 { right: 16%; bottom: 20%; animation-duration: 7.5s; animation-delay: -4s; }
 @keyframes scene-drift {
-  from { transform: translate3d(-3%, -2%, 0) scale(1); }
-  to { transform: translate3d(3%, 4%, 0) scale(1.08); }
+  from { transform: translate3d(-6%, -4%, 0) scale(1); }
+  to { transform: translate3d(6%, 7%, 0) scale(1.14); }
 }
 @keyframes scene-zoom {
   from { transform: scale(1); }
-  to { transform: scale(1.08); }
+  to { transform: scale(1.12); }
+}
+@keyframes rings-breathe {
+  from { transform: scale(1) rotate(0deg); }
+  to { transform: scale(1.07) rotate(-3deg); }
 }
 @keyframes orb-float {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(60px, -50px, 0); }
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(140px, -110px, 0) scale(1.15); }
 }
 @keyframes shape-float {
   from { transform: translate3d(0, 0, 0) rotate(0deg); }
-  to { transform: translate3d(-18px, -22px, 0) rotate(-7deg); }
+  to { transform: translate3d(-46px, -54px, 0) rotate(-14deg); }
 }
-.login-panel.still .login-scene::before, .login-panel.still .login-photo,
+.login-panel.still .login-scene::before, .login-panel.still .login-scene::after,
+.login-panel.still .login-photo,
 .login-panel.still .login-orb, .login-panel.still .login-swoosh { animation: none; }
 
 @keyframes story-in {
@@ -1272,7 +1280,6 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
   background: #ffb27a;
 }
 .login-dots button.is-active .login-dot-fill { animation: dot-fill 3s linear forwards; }
-.login-panel:hover .login-dots button.is-active .login-dot-fill { animation-play-state: paused; }
 .login-panel.still .login-dots button.is-active .login-dot-fill { animation: none; transform: none; }
 @keyframes dot-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
@@ -1732,3 +1739,8 @@ fieldset.income-box { margin-top: 12px; padding-top: 4px; border-top: 1px solid 
 .worksheet h4 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .worksheet-total { margin: 4px 0 0; font-size: 14px; }
 .worksheet-total strong { font-size: 16px; font-variant-numeric: tabular-nums; margin-left: 6px; }
+
+/* Users: the temporary password box with its "Suggest one" button beside it. */
+.temp-password-row { align-items: flex-start; }
+.temp-password-row .field { flex: 1 1 280px; }
+.temp-password-row > .btn { margin-top: 24px; }

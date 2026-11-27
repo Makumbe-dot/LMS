@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { LogoFull, LogoMark, Swoosh } from '../brand/Brand.jsx'
 import Icon from '../components/Icons.jsx'
+import { post } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 
 /**
@@ -77,18 +78,20 @@ function usePrefersReducedMotion() {
   return reduced
 }
 
-/** The slideshow panel: one slide showing, the next fading in every few seconds. */
-function Slideshow() {
+/** The slideshow panel: one slide showing, the next fading in every few seconds,
+ * over a background that never stops moving. It does not pause under the mouse:
+ * the panel is half the screen, so the pointer is often there and the page looked
+ * stuck. Shared with the pages where staff choose their password. */
+export function Slideshow() {
   const [index, setIndex] = useState(0)
-  const [paused, setPaused] = useState(false)
   const [photos, setPhotos] = useState({})
   const reduced = usePrefersReducedMotion()
 
   useEffect(() => {
-    if (paused || reduced) return undefined
+    if (reduced) return undefined
     const timer = setInterval(() => setIndex((i) => (i + 1) % SLIDES.length), SLIDE_MS)
     return () => clearInterval(timer)
-  }, [paused, reduced])
+  }, [reduced, index])
 
   const slide = SLIDES[index]
 
@@ -96,8 +99,6 @@ function Slideshow() {
     <aside
       className={`login-panel${reduced ? ' still' : ''}`}
       aria-label="About the system"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
     >
       {SLIDES.map((s, i) => (
         <div
@@ -171,8 +172,87 @@ function Slideshow() {
   )
 }
 
+/**
+ * "Forgot your password?": asks for a reset link. The answer is the same whether
+ * or not the account exists, so all it can say is what to expect.
+ */
+function ForgotPassword({ initial, onBack }) {
+  const [identifier, setIdentifier] = useState(initial || '')
+  const [answer, setAnswer] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function onSubmit(event) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      const result = await post('/api/auth/password/forgot', { identifier })
+      setAnswer(result.detail)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className="signin-card" onSubmit={onSubmit} aria-labelledby="forgot-title">
+      <div className="signin-mark">
+        <LogoFull width={196} />
+      </div>
+      <h2 className="signin-wordmark" id="forgot-title">
+        Forgot your password?
+      </h2>
+      {answer ? (
+        <>
+          <p className="signin-note" role="status">
+            {answer}
+          </p>
+          <button className="btn primary signin-btn" type="button" onClick={onBack}>
+            Back to sign in
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="signin-welcome">
+            Enter your username or email address. We will send a link to choose a new password to
+            the email address or phone number on your account.
+          </p>
+          {error ? (
+            <p className="signin-err" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <label className="signin-label" htmlFor="forgot-identifier">
+            Username or email
+          </label>
+          <input
+            id="forgot-identifier"
+            className="signin-input"
+            autoComplete="username"
+            required
+            autoFocus
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+          />
+          <button className="btn primary signin-btn" type="submit" disabled={busy}>
+            {busy ? 'Sending…' : 'Send me a link'}
+          </button>
+          <div className="signin-hint">
+            <button type="button" className="btn-link" onClick={onBack}>
+              Back to sign in
+            </button>
+          </div>
+        </>
+      )}
+    </form>
+  )
+}
+
 export default function Login() {
   const { signIn, completeSignIn } = useAuth()
+  const [forgot, setForgot] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -224,6 +304,15 @@ export default function Login() {
       <Slideshow />
 
       <main className="login-side">
+        {forgot ? (
+          <ForgotPassword
+            initial={username}
+            onBack={() => {
+              setForgot(false)
+              setError('')
+            }}
+          />
+        ) : (
         <form className="signin-card" onSubmit={onSubmit} aria-labelledby="signin-title">
           <div className="signin-mark">
             <LogoFull width={196} />
@@ -312,7 +401,9 @@ export default function Login() {
                 {busy ? 'Signing in…' : 'Sign in'}
               </button>
               <div className="signin-hint">
-                Forgot your password? Ask your administrator to reset it.
+                <button type="button" className="btn-link" onClick={() => setForgot(true)}>
+                  Forgot your password?
+                </button>
                 {demoLogins ? (
                   <span className="demo">
                     Demo logins after <code>manage.py seed</code>: admin / admin123 · officer /
@@ -323,6 +414,7 @@ export default function Login() {
             </>
           )}
         </form>
+        )}
       </main>
     </div>
   )
