@@ -25,7 +25,8 @@ but SSH. See *Optional: Cloudflare Tunnel instead of Caddy* below.
 | `docker-compose.prod.yml` | server | Production overrides: Express edition, Caddy (or the tunnel), strict health check, log caps |
 | `deploy/server-setup.sh` | server, once, as root | Updates, automatic security patches, `deploy` user, SSH keys only, fail2ban, firewall, Docker, swap, timezone, cron |
 | `deploy/init-env.sh` | server, once | Writes `/opt/lms/shared/.env` with secrets generated on the server |
-| `deploy/push.sh` | your PC (Git Bash) | Packs the working copy, uploads it as a new release, runs `release.sh` |
+| `deploy/github-release.sh` | server | Fetches a branch, tag or commit from GitHub as a new release, runs `release.sh`. The usual way |
+| `deploy/push.sh` | your PC (Git Bash) | Packs the working copy instead, uncommitted changes included, and does the same. For trying something out |
 | `deploy/release.sh` | server | Backs up the database, builds, starts, checks health, switches `current`, keeps 5 releases |
 | `deploy/nightly.sh` | server, cron 22:00 | The batch and verified backup, then an encrypted off-site copy, then a health ping |
 
@@ -78,8 +79,10 @@ points at that IP (`102.1.2.3` becomes `102-1-2-3.sslip.io`). With a domain, fir
 **A record** for, say, `lms.yourdomain.com` pointing at the server's IP, at your domain
 registrar.
 
+Push to GitHub first: the server deploys what is there, not what is on your PC.
+
 ```bash
-bash deploy/push.sh deploy@SERVER_IP                       # uploads; prints the next two lines
+ssh deploy@SERVER_IP 'bash -s' -- main < deploy/github-release.sh   # fetches; prints the next two lines
 ssh deploy@SERVER_IP
 /opt/lms/releases/<stamp>/deploy/init-env.sh 102-1-2-3.sslip.io 0780062362
 /opt/lms/releases/<stamp>/deploy/release.sh                # first start: several minutes
@@ -148,9 +151,15 @@ site this way: the borrower portal and the payment webhooks must stay reachable.
 
 ## Every later release
 
+Push the change to GitHub, then:
+
 ```bash
-bash deploy/push.sh deploy@SERVER_IP
+ssh deploy@SERVER_IP /opt/lms/current/deploy/github-release.sh            # newest commit on main
+ssh deploy@SERVER_IP /opt/lms/current/deploy/github-release.sh v1.2       # or a branch, tag or commit
 ```
+
+(`bash deploy/push.sh deploy@SERVER_IP` deploys your PC's working copy instead,
+uncommitted changes included. Keep that for trying something out.)
 
 It backs up the database (`/backups/LMS-predeploy-*.bak`), builds, starts, waits for
 the health check, and only then points `current` at the new release.
@@ -162,6 +171,18 @@ ssh deploy@SERVER_IP /opt/lms/releases/<older-stamp>/deploy/release.sh
 ```
 
 If the newer release ran migrations, restore its pre-deploy backup first (below).
+
+**A private GitHub repository.** The server needs read access of its own, a
+deploy key that can read this one repository and nothing else:
+
+```bash
+ssh deploy@SERVER_IP 'ssh-keygen -t ed25519 -N "" -f ~/.ssh/github_deploy -C lms-server && cat ~/.ssh/github_deploy.pub'
+ssh deploy@SERVER_IP 'printf "Host github.com\n  IdentityFile ~/.ssh/github_deploy\n  IdentitiesOnly yes\n" >> ~/.ssh/config && ssh-keyscan github.com >> ~/.ssh/known_hosts'
+```
+
+Paste the printed line into GitHub: the repository > *Settings > Deploy keys > Add
+deploy key*, "Allow write access" **off**. Then add
+`LMS_REPO=git@github.com:OWNER/REPO.git` to `/opt/lms/shared/.env`.
 
 ## Operations
 
