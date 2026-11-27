@@ -59,7 +59,7 @@ describe('the sidebar', () => {
     renderShell('/dashboard', ADMIN, { pending_applications: 3, loans_in_arrears: 1 })
     const nav = screen.getByRole('navigation', { name: 'Main' })
     expect(
-      await within(nav).findByRole('link', { name: /loans.*3 applications waiting/i }),
+      await within(nav).findByRole('link', { name: /loans.*3 loans awaiting approval/i }),
     ).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: /collections.*1 loan in arrears/i })).toBeInTheDocument()
     // Nothing waiting, no badge.
@@ -107,11 +107,18 @@ describe('the tabs of a section', () => {
 })
 
 describe('the top bar', () => {
-  it('names the section and page', () => {
+  it('names the sidebar entry and the page', () => {
     renderShell('/bank-reconciliation')
     const crumbs = screen.getByRole('navigation', { name: 'You are here' })
-    expect(crumbs).toHaveTextContent('Finance')
+    expect(crumbs).toHaveTextContent('Accounting')
     expect(crumbs).toHaveTextContent('Bank reconciliation')
+  })
+
+  it('names the section when the entry would repeat the page', () => {
+    renderShell('/loans')
+    const crumbs = screen.getByRole('navigation', { name: 'You are here' })
+    expect(crumbs).toHaveTextContent('Lending')
+    expect(crumbs).toHaveTextContent('Loans')
   })
 
   it('keeps sign out and my account in the avatar menu', async () => {

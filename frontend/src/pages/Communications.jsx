@@ -17,17 +17,22 @@ import { useAuth } from '../lib/auth.jsx'
 import { dateTime, humanise } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
+// `noun` is the name mid-sentence: "prefer email", but "prefer SMS".
 const CHANNELS = [
-  { key: 'sms', label: 'SMS', icon: 'phone', backend: 'sms_backend', delivers: 'sms_delivers' },
+  { key: 'sms', label: 'SMS', noun: 'SMS', icon: 'phone', backend: 'sms_backend', delivers: 'sms_delivers' },
   {
     key: 'whatsapp',
     label: 'WhatsApp',
+    noun: 'WhatsApp',
     icon: 'whatsapp',
     backend: 'whatsapp_backend',
     delivers: 'whatsapp_delivers',
   },
-  { key: 'email', label: 'Email', icon: 'mail', backend: 'email_backend', delivers: 'email_delivers' },
+  { key: 'email', label: 'Email', noun: 'email', icon: 'mail', backend: 'email_backend', delivers: 'email_delivers' },
 ]
+
+/** Who carries a channel, in place of the gateway's code name for it ("http", "smtp"). */
+const PROVIDER = { http: 'SMS provider', twilio: 'Twilio', meta: 'Meta', smtp: 'SMTP' }
 
 const count = (n) => Number(n ?? 0).toLocaleString('en-GB')
 
@@ -36,7 +41,7 @@ function ChannelState({ gateway, channel }) {
   const backend = gateway?.[channel.backend]
   if (backend === 'off') return <span className="badge cancelled">Off</span>
   return gateway?.[channel.delivers] ? (
-    <span className="badge active">Live · {backend}</span>
+    <span className="badge active">Live · {PROVIDER[backend] || backend}</span>
   ) : (
     <span className="badge pending">Logging only</span>
   )
@@ -56,7 +61,7 @@ export function CommunicationsOverview() {
     <>
       <PageHeader
         title="Communications"
-        meta={`What goes to borrowers by SMS, WhatsApp and email. Figures are for the last ${data.days} days.`}
+        meta={`What goes to borrowers by SMS, WhatsApp and email. Figures are for the last ${data.days} days, except failures: those are the last 7.`}
       >
         <Link className="btn" to="/communications/automation">
           <Icon name="settings" size={15} />
@@ -72,15 +77,24 @@ export function CommunicationsOverview() {
         <div className="hint" role="status">
           <strong>Test mode is on. </strong>
           Every SMS and WhatsApp goes to <strong>{data.gateway.test_recipient}</strong> instead of the borrower
-          {data.gateway.test_email ? `, every email to ${data.gateway.test_email}` : ''}, marked with whom it was for.
-          Remove <code>MESSAGE_TEST_RECIPIENT</code> from <code>backend/.env</code> to message borrowers for real.
+          {data.gateway.test_email ? `, and every email to ${data.gateway.test_email}` : ''}, each
+          starting “TEST for” and the borrower it was meant for. Test mode is a server setting,
+          switched off at go-live.
         </div>
       ) : null}
-      <div className={anyLive ? 'hint' : 'banner'} role={anyLive ? undefined : 'status'}>
-        {anyLive ? (
-          <strong>Messages are reaching borrowers. </strong>
+      {/* Amber, not red, when nothing is live: a channel still to set up is not a
+          failure. A real failure shows on the Failed tile and in the Outbox. */}
+      <div className={anyLive ? 'hint' : 'banner warn'} role={anyLive ? undefined : 'status'}>
+        {!anyLive ? (
+          <>
+            <strong>Nothing is reaching borrowers yet. </strong>
+            Messages are only being logged, not sent.{' '}
+            <Link to="/communications/channels">Set up a channel on the Channels tab</Link>.{' '}
+          </>
+        ) : data.gateway.test_recipient ? (
+          <strong>Messages are being delivered, to the test number. </strong>
         ) : (
-          <strong>Nothing is reaching borrowers yet. </strong>
+          <strong>Messages are reaching borrowers. </strong>
         )}
         {data.rules.auto_send ? (
           <>
@@ -89,11 +103,6 @@ export function CommunicationsOverview() {
           </>
         ) : (
           <>Automatic sending is off: messages wait in the Outbox until someone sends them.</>
-        )}{' '}
-        {anyLive ? null : (
-          <>
-            Every channel is set to log only. <Link to="/communications/channels">Set up a channel</Link>.
-          </>
         )}
       </div>
 
@@ -163,7 +172,7 @@ export function CommunicationsOverview() {
                 </div>
               </dl>
               <p className="muted comm-foot">
-                {count(prefer)} borrower{prefer === 1 ? ' prefers' : 's prefer'} {channel.label}
+                {count(prefer)} borrower{prefer === 1 ? ' prefers' : 's prefer'} {channel.noun}
                 {channel.key === 'whatsapp' && figures.read ? ` · ${count(figures.read)} read` : ''}
                 {channel.key === 'whatsapp' && figures.by_hand
                   ? ` · ${count(figures.by_hand)} sent by hand`
@@ -289,9 +298,11 @@ export function CommunicationsAutomation() {
             />
           </div>
           {mayChange ? (
-            <button className="btn primary" type="submit" disabled={busy}>
-              {busy ? 'Saving…' : 'Save automation'}
-            </button>
+            <div className="row">
+              <button className="btn primary" type="submit" disabled={busy}>
+                {busy ? 'Saving…' : 'Save automation'}
+              </button>
+            </div>
           ) : (
             <p className="muted">Changing these needs the messaging right.</p>
           )}
@@ -354,12 +365,18 @@ export function CommunicationsChannels() {
   if (gateway.loading && !gateway.data) return <Loading what="Loading channels" />
   if (gateway.error) return <ErrorBanner error={gateway.error} onRetry={gateway.reload} />
   const g = gateway.data
+  // Who took a test message, as a sentence starts: "Twilio", "The mail server".
+  const carrier = result
+    ? { http: 'The SMS provider', smtp: 'The mail server' }[result.provider] ||
+      PROVIDER[result.provider] ||
+      result.provider
+    : ''
 
   return (
     <>
       <PageHeader
         title="Channels"
-        meta="How each kind of message leaves the building. Settings live in backend/.env; the server restarts to read them."
+        meta="How each kind of message leaves the building. Whoever runs the server sets a channel up with the settings listed on its card, then restarts it to read them."
       />
       <div className="grid cols-3">
         {CHANNELS.map((channel) => (
@@ -430,17 +447,22 @@ export function CommunicationsChannels() {
             {busy ? 'Sending…' : 'Send test'}
           </button>
           {result ? (
-            <div className={result.ok && result.delivers ? 'hint' : 'banner'} style={{ marginTop: 14 }}>
+            // Red only when the message failed; logged-not-sent is a channel still to set up.
+            <div
+              className={result.ok && result.delivers ? 'hint' : result.ok ? 'banner warn' : 'banner'}
+              role="status"
+              style={{ marginTop: 14 }}
+            >
               {result.ok && result.delivers ? (
                 <>
-                  <strong>Sent.</strong> {result.provider} accepted it for {result.to}
+                  <strong>Sent.</strong> {carrier} accepted it for {result.to}
                   {result.message_id ? ` (reference ${result.message_id})` : ''}. Check the phone or inbox.
                 </>
               ) : result.ok ? (
                 <>
-                  <strong>Logged, not sent.</strong> {CHANNELS.find((c) => c.key === result.channel)?.label} is set to{' '}
-                  <code>{result.provider}</code>, which writes messages to the server log. Set the channel up
-                  above to deliver.
+                  <strong>Logged, not sent.</strong> {CHANNELS.find((c) => c.key === result.channel)?.label} is
+                  not set up to deliver yet, so the message was only written to the server's log. Set the
+                  channel up above to deliver.
                 </>
               ) : (
                 <>

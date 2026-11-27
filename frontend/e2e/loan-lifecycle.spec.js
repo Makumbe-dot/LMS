@@ -54,7 +54,7 @@ test('an officer registers a borrower, previews a quote and applies', async ({ p
   const product = page.getByLabel('Product')
   const salaryAdvance = await product
     .locator('option')
-    .filter({ hasText: /^Salary Advance - / })
+    .filter({ hasText: /^Salary Advance · / })
     .getAttribute('value')
   await product.selectOption(salaryAdvance)
   // By role: a <select> inside its <label> lends its options to the label's text,
@@ -74,7 +74,7 @@ test('an officer registers a borrower, previews a quote and applies', async ({ p
   await expect(toasts(page).getByText(/^Application LN\S+ captured$/)).toBeVisible()
   await expect(page).toHaveURL(/\/loans\/\d+$/)
   loanPath = new URL(page.url()).pathname
-  await expect(loanTitle(page)).toContainText('pending')
+  await expect(loanTitle(page)).toContainText('Pending')
   await expect(page.getByText('The schedule is generated on disbursement.')).toBeVisible()
 })
 
@@ -90,14 +90,14 @@ test('the originator cannot approve; a second officer approves and disburses', a
   await page.getByRole('button', { name: 'Approve' }).click()
   await expect(toasts(page).getByText('Whoever originated a loan cannot approve it')).toBeVisible()
   await page.reload()
-  await expect(loanTitle(page)).toContainText('pending')
+  await expect(loanTitle(page)).toContainText('Pending')
 
   const checker = await pageAs(browser, USERS.officer2)
   try {
     await checker.goto(loanPath)
     await checker.getByRole('button', { name: 'Approve' }).click()
     await expect(toasts(checker).getByText('Loan approved')).toBeVisible()
-    await expect(loanTitle(checker)).toContainText('approved')
+    await expect(loanTitle(checker)).toContainText('Approved')
 
     await checker.getByRole('button', { name: 'Disburse' }).click()
     const dialog = checker.getByRole('dialog', { name: 'Disburse loan' })
@@ -105,7 +105,7 @@ test('the originator cannot approve; a second officer approves and disburses', a
     await dialog.getByLabel('Reference').fill(`TRF-${suffix}`)
     await dialog.getByRole('button', { name: 'Disburse' }).click()
     await expect(toasts(checker).getByText('Loan disbursed')).toBeVisible()
-    await expect(loanTitle(checker)).toContainText('active')
+    await expect(loanTitle(checker)).toContainText('Active')
 
     // Disbursement generates the schedule: three instalments, nothing paid yet.
     const schedule = checker.getByRole('table', { name: 'Repayment schedule' })
@@ -138,7 +138,7 @@ test('a teller opens a till and posts a cash repayment that the schedule reflect
   await expect(countAndClose).toBeVisible()
 
   await page.goto(loanPath)
-  await expect(loanTitle(page)).toContainText('active')
+  await expect(loanTitle(page)).toContainText('Active')
   const loanNo = (await loanTitle(page).innerText()).split(/\s/)[0]
   const outstandingBefore = await valueOf(page, 'Total outstanding').innerText()
 
@@ -155,8 +155,8 @@ test('a teller opens a till and posts a cash repayment that the schedule reflect
   await expect(valueOf(page, 'Total outstanding')).not.toHaveText(outstandingBefore)
   const firstInstalment = page.getByRole('table', { name: 'Repayment schedule' }).getByRole('row').nth(1)
   await expect(firstInstalment.getByRole('cell').nth(8)).toHaveText(fmt(instalment)) // Paid
-  await expect(firstInstalment.getByRole('cell').nth(9)).toHaveText('0.00') // Balance
-  await expect(firstInstalment.getByRole('cell').nth(11)).toHaveText('paid') // Status
+  await expect(firstInstalment.getByRole('cell').nth(9)).toHaveText('0.00') // Still due
+  await expect(firstInstalment.getByRole('cell').nth(11)).toHaveText('Paid') // Status
   await page.getByRole('tab', { name: /^Transactions/ }).click()
   await expect(page.getByRole('table', { name: 'Transactions' })).toContainText(`RCPT-${suffix}`)
 

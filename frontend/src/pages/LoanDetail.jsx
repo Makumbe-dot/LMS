@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import DataTable from '../components/DataTable.jsx'
@@ -19,22 +19,150 @@ import {
 } from '../components/ui.jsx'
 import { del, get, openHtml, patch, post, put, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
+import { currencyOf } from '../lib/currency.js'
 import {
   dateOnly,
   dateTime,
   fmt,
   frequencyLabel,
-  getCurrency,
   humanise,
   money,
   num,
   pct,
+  plural,
   rateMethodLabel,
   termUnit,
   today,
 } from '../lib/format.js'
 import { PeriodNotice, useMinPostingDate } from '../lib/periods.jsx'
+import { productCurrency, productSummary } from '../lib/products.js'
 import { useApi } from '../lib/useApi.js'
+
+/** 6, "monthly" -> "6 months"; 1, "weekly" -> "1 week". */
+function termText(term, frequency) {
+  const unit = termUnit(frequency)
+  return plural(term, unit.replace(/s$/, ''), unit)
+}
+
+/**
+ * The loan's rarer and riskier actions behind one button, so the everyday ones
+ * keep to a single row. The usual menu button: Enter, Space or the down arrow
+ * opens it on the first item (the up arrow on the last), the arrows, Home and
+ * End move between items, Escape closes it and hands focus back to the button,
+ * and Tab or a click elsewhere closes it.
+ *
+ * items: [{ label, onSelect, danger?, disabled? }]. A danger item is set off by
+ * a rule and drawn in red; list it last.
+ */
+function ActionMenu({ label, items }) {
+  const [open, setOpen] = useState(false)
+  const [startAt, setStartAt] = useState('first')
+  // The list hangs from the button's right edge, unless that would push it off
+  // the left of a phone screen, where the button can wrap to the start of a row.
+  const [alignLeft, setAlignLeft] = useState(false)
+  const wrap = useRef(null)
+  const button = useRef(null)
+  const list = useRef(null)
+
+  useEffect(() => {
+    if (!open) return undefined
+    const found = list.current?.querySelectorAll('[role="menuitem"]:not(:disabled)') || []
+    const target = startAt === 'last' ? found[found.length - 1] : found[0]
+    target?.focus()
+    const onDown = (event) => {
+      if (wrap.current && !wrap.current.contains(event.target)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open, startAt])
+
+  function show(from) {
+    const rect = button.current?.getBoundingClientRect()
+    setAlignLeft(Boolean(rect) && rect.right < 240)
+    setStartAt(from)
+    setOpen(true)
+  }
+
+  function hide() {
+    setOpen(false)
+    button.current?.focus()
+  }
+
+  function onMenuKey(event) {
+    const found = [...list.current.querySelectorAll('[role="menuitem"]:not(:disabled)')]
+    const at = found.indexOf(document.activeElement)
+    const go = (index) => {
+      event.preventDefault()
+      found[(index + found.length) % found.length]?.focus()
+    }
+    if (event.key === 'ArrowDown') go(at + 1)
+    else if (event.key === 'ArrowUp') go(at - 1)
+    else if (event.key === 'Home') go(0)
+    else if (event.key === 'End') go(found.length - 1)
+    else if (event.key === 'Escape') {
+      event.preventDefault()
+      hide()
+    } else if (event.key === 'Tab') setOpen(false)
+  }
+
+  return (
+    <div ref={wrap} style={{ position: 'relative' }}>
+      <button
+        ref={button}
+        type="button"
+        className="btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => (open ? setOpen(false) : show('first'))}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            show(event.key === 'ArrowUp' ? 'last' : 'first')
+          }
+        }}
+      >
+        {label} <span aria-hidden="true">▾</span>
+      </button>
+      {open ? (
+        <div
+          ref={list}
+          className="menu-pop"
+          role="menu"
+          aria-label={label}
+          onKeyDown={onMenuKey}
+          style={alignLeft ? { left: 0, right: 'auto', transformOrigin: 'top left' } : undefined}
+        >
+          {items.map((item, index) => (
+            <Fragment key={item.label}>
+              {item.danger && index > 0 && !items[index - 1].danger ? (
+                <div
+                  role="separator"
+                  style={{ height: 1, margin: '4px 0', background: 'var(--border)' }}
+                />
+              ) : null}
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-item"
+                disabled={item.disabled}
+                style={{
+                  ...(item.danger ? { color: 'var(--danger)', fontWeight: 600 } : null),
+                  ...(item.disabled ? { opacity: 0.5, cursor: 'not-allowed' } : null),
+                }}
+                onClick={() => {
+                  hide()
+                  item.onSelect()
+                }}
+              >
+                {item.label}
+              </button>
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 /**
  * Top-up: a new loan that settles this one out of its own proceeds. The quote
@@ -42,7 +170,13 @@ import { useApi } from '../lib/useApi.js'
  * cares about one number - what actually reaches them.
  */
 function TopUpModal({ loanId, loan, busy, onClose, onApply }) {
-  const products = useApi('/api/products')
+  const listing = useApi('/api/products')
+  // Only products in this loan's currency: the new loan settles this one out of
+  // its proceeds figure for figure, and the server refuses any other.
+  const products = {
+    ...listing,
+    data: listing.data?.filter((p) => productCurrency(p) === currencyOf(loan.currency)),
+  }
   const [form, setForm] = useState({
     product_id: '',
     principal: '',
@@ -65,6 +199,10 @@ function TopUpModal({ loanId, loan, busy, onClose, onApply }) {
     setError('')
   }
   const product = products.data?.find((p) => String(p.id) === String(form.product_id))
+  // The new loan is in its product's currency; the settlement, in this loan's.
+  const newCode = quote?.quote?.currency || productCurrency(product)
+  const nmoney = (value) => money(value, newCode)
+  const omoney = (value) => money(value, loan.currency)
 
   async function preview() {
     setError('')
@@ -94,16 +232,21 @@ function TopUpModal({ loanId, loan, busy, onClose, onApply }) {
         leaves the borrower where they are.
       </p>
 
+      {products.data && !products.data.length ? (
+        <p className="banner warn">
+          No product lends in {currencyOf(loan.currency)}, so this loan cannot be topped up.
+        </p>
+      ) : null}
       <Field as="select" label="Product" value={form.product_id} onChange={set('product_id')}>
         {(products.data || []).map((p) => (
           <option key={p.id} value={p.id}>
-            {p.name} — {p.interest_rate_pct}%/month, {fmt(p.min_amount)} to {fmt(p.max_amount)}
+            {productSummary(p)}
           </option>
         ))}
       </Field>
       <div className="grid cols-2">
         <Field
-          label={`New principal (${getCurrency()})`}
+          label={`New principal (${productCurrency(product)})`}
           type="number"
           step="0.01"
           min="1"
@@ -128,29 +271,29 @@ function TopUpModal({ loanId, loan, busy, onClose, onApply }) {
         <div className="card" style={{ marginTop: 4 }}>
           <KeyValues
             items={[
-              ['New principal', money(quote.new_principal)],
+              ['New principal', nmoney(quote.new_principal)],
               [
                 `${frequencyLabel(product?.repayment_frequency)} instalment`,
-                <strong key="i">{money(quote.new_instalment)}</strong>,
+                <strong key="i">{nmoney(quote.new_instalment)}</strong>,
               ],
-              ['Fees and charges', `−${money(quote.fees)}`],
-              ['Net advanced', money(quote.net_disbursed)],
+              ['Fees and charges', `−${nmoney(quote.fees)}`],
+              ['Net advanced', nmoney(quote.net_disbursed)],
               [
                 `Settles ${quote.existing_loan_no}`,
                 <span key="s" className="tag-warn">
-                  −{money(quote.settlement_amount)}
+                  −{omoney(quote.settlement_amount)}
                 </span>,
               ],
               [
                 'Interest rebated on the old loan',
                 <span key="r" className="tag-ok">
-                  {money(quote.interest_rebate)}
+                  {omoney(quote.interest_rebate)}
                 </span>,
               ],
               [
                 'Cash to the borrower',
                 <strong key="c" style={{ fontSize: 16 }}>
-                  {money(quote.cash_to_borrower)}
+                  {nmoney(quote.cash_to_borrower)}
                 </strong>,
               ],
             ]}
@@ -229,8 +372,9 @@ export default function LoanDetail() {
   const minPostingDate = useMinPostingDate()
   const { toast, toastError } = useToast()
   const { data: loan, error, loading, reload } = useApi(`/api/loans/${id}`)
-  // Everything on this page is in the loan's own currency.
+  // Everything on this page is in the loan's own currency, the amounts typed in too.
   const lmoney = (value) => money(value, loan?.currency)
+  const code = currencyOf(loan?.currency)
 
   const [searchParams] = useSearchParams()
   const [tab, setTab] = useState(searchParams.get('tab') || 'schedule')
@@ -312,6 +456,36 @@ export default function LoanDetail() {
   const canSupervise = can('supervise')
   const canRestructure = can('restructure')
   const arrears = num(loan.arrears_amount) ?? 0
+  const active = loan.status === 'active'
+
+  const openAgreement = () =>
+    openHtml(`/api/loans/${id}/agreement`, `Agreement ${loan.loan_no}`).catch(toastError)
+  // The rarer and riskier actions, in a menu so the everyday ones keep to one
+  // row (ten buttons wrapped to two rows on a laptop and four on a phone). Each
+  // needs the same right as before; write-off goes last, in red, away from the
+  // repayment buttons.
+  const more = [
+    { label: 'Agreement', onSelect: openAgreement },
+    ...(canLoans && active
+      ? [{ label: 'Top up', onSelect: () => setAction({ kind: 'topup' }) }]
+      : []),
+    ...(canSupervise && active
+      ? [
+          {
+            label: 'Accrue penalties',
+            disabled: busy,
+            onSelect: () => run(post(`/api/loans/${id}/accrue-penalties`), 'Penalties accrued'),
+          },
+        ]
+      : []),
+    ...(canRestructure && active
+      ? [
+          { label: 'Waive penalties', onSelect: () => setAction({ kind: 'waive' }) },
+          { label: 'Reschedule', onSelect: () => setAction({ kind: 'reschedule' }) },
+          { label: 'Write off', danger: true, onSelect: () => setAction({ kind: 'writeoff' }) },
+        ]
+      : []),
+  ]
 
   return (
     <>
@@ -323,7 +497,7 @@ export default function LoanDetail() {
         }
         meta={`${loan.borrower_name} · ${loan.product_name}`}
       >
-        {canCash && loan.status === 'active' ? (
+        {canCash && active ? (
           <>
             <button
               type="button"
@@ -366,29 +540,6 @@ export default function LoanDetail() {
             Reject
           </button>
         ) : null}
-        {canSupervise && loan.status === 'active' ? (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => run(post(`/api/loans/${id}/accrue-penalties`), 'Penalties accrued')}
-            disabled={busy}
-          >
-            Accrue penalties
-          </button>
-        ) : null}
-        {canRestructure && loan.status === 'active' ? (
-          <>
-            <button type="button" className="btn" onClick={() => setAction({ kind: 'waive' })}>
-              Waive penalties
-            </button>
-            <button type="button" className="btn" onClick={() => setAction({ kind: 'reschedule' })}>
-              Reschedule
-            </button>
-            <button type="button" className="btn danger" onClick={() => setAction({ kind: 'writeoff' })}>
-              Write off
-            </button>
-          </>
-        ) : null}
         {canCash && loan.status === 'written_off' ? (
           <button
             type="button"
@@ -398,12 +549,7 @@ export default function LoanDetail() {
             Record a recovery
           </button>
         ) : null}
-        {canLoans && loan.status === 'active' ? (
-          <button type="button" className="btn" onClick={() => setAction({ kind: 'topup' })}>
-            Top up
-          </button>
-        ) : null}
-        {(canCollections || can('messages')) && loan.status === 'active' ? (
+        {(canCollections || can('messages')) && active ? (
           <button
             type="button"
             className="btn"
@@ -414,18 +560,17 @@ export default function LoanDetail() {
             WhatsApp
           </button>
         ) : null}
-        <button
-          type="button"
-          className="btn"
-          onClick={() =>
-            openHtml(`/api/loans/${id}/agreement`, `Agreement ${loan.loan_no}`).catch(toastError)
-          }
-        >
-          Agreement
-        </button>
         <button type="button" className="btn" onClick={openStatement}>
           Statement
         </button>
+        {/* A menu of one is just a button. */}
+        {more.length > 1 ? (
+          <ActionMenu label="More actions" items={more} />
+        ) : (
+          <button type="button" className="btn" onClick={more[0].onSelect}>
+            {more[0].label}
+          </button>
+        )}
       </PageHeader>
 
       <SignaturePanel loan={loan} />
@@ -447,7 +592,7 @@ export default function LoanDetail() {
                 'Rate',
                 `${pct(loan.interest_rate_pct)} per month, ${rateMethodLabel(loan.rate_method).toLowerCase()}`,
               ],
-              ['Term', `${loan.term_months} ${termUnit(loan.repayment_frequency)}`],
+              ['Term', termText(loan.term_months, loan.repayment_frequency)],
               [
                 `${frequencyLabel(loan.repayment_frequency)} instalment`,
                 lmoney(loan.instalment_amount),
@@ -487,16 +632,21 @@ export default function LoanDetail() {
         </div>
         <div className="card">
           <h3>Dates</h3>
+          {/* Only the dates the loan has reached: "Closed -" and "Rejection reason -"
+              on a running loan read as something missing. */}
           <KeyValues
             items={[
-              ['Applied', loan.application_date],
-              ['Approved', dateOnly(loan.approved_at)],
-              ['Disbursed', loan.disbursement_date || '-'],
-              ['First instalment', loan.first_instalment_date || '-'],
-              ['Maturity', loan.maturity_date || '-'],
-              ['Closed', dateOnly(loan.closed_at)],
-              ['Rejection reason', loan.rejection_reason || '-'],
-            ]}
+              ['Applied', loan.application_date || '-'],
+              ['Approved', loan.approved_at ? dateOnly(loan.approved_at) : null],
+              ['Disbursed', loan.disbursement_date],
+              ['First instalment', loan.first_instalment_date],
+              ['Maturity', loan.maturity_date],
+              [
+                loan.status === 'written_off' ? 'Written off' : 'Closed',
+                loan.closed_at ? dateOnly(loan.closed_at) : null,
+              ],
+              ['Rejection reason', loan.rejection_reason],
+            ].filter(([, value]) => value)}
           />
         </div>
         <div className="card">
@@ -515,7 +665,7 @@ export default function LoanDetail() {
                 'Arrears',
                 arrears > 0 ? (
                   <span className="tag-danger">
-                    {lmoney(loan.arrears_amount)} ({loan.days_in_arrears} days)
+                    {lmoney(loan.arrears_amount)} ({plural(loan.days_in_arrears, 'day')})
                   </span>
                 ) : (
                   <span className="tag-ok">None</span>
@@ -574,7 +724,8 @@ export default function LoanDetail() {
             aria-selected={tab === 'score'}
             onClick={() => setTab('score')}
           >
-            Credit score ({loan.scorecard.score})
+            {/* Not "(60)": beside "Transactions (3)" that read as a count. */}
+            Credit score {loan.scorecard.score}/100
           </button>
         ) : null}
       </div>
@@ -589,7 +740,14 @@ export default function LoanDetail() {
             columns={[
               { key: 'n', header: '#', num: true, render: (r) => r.number },
               { key: 'due', header: 'Due date', render: (r) => r.due_date },
-              { key: 'opening', header: 'Opening', num: true, render: (r) => fmt(r.opening_balance) },
+              // Before and after are the scheduled principal either side of the
+              // instalment; "Still due" is what the instalment itself still owes.
+              {
+                key: 'opening',
+                header: 'Principal before',
+                num: true,
+                render: (r) => fmt(r.opening_balance),
+              },
               { key: 'principal', header: 'Principal', num: true, render: (r) => fmt(r.principal_due) },
               { key: 'interest', header: 'Interest', num: true, render: (r) => fmt(r.interest_due) },
               { key: 'penalty', header: 'Penalty', num: true, render: (r) => fmt(r.penalty_due) },
@@ -598,7 +756,7 @@ export default function LoanDetail() {
               { key: 'paid', header: 'Paid', num: true, render: (r) => fmt(r.total_paid) },
               {
                 key: 'balance',
-                header: 'Balance',
+                header: 'Still due',
                 num: true,
                 render: (r) =>
                   (num(r.balance) ?? 0) > 0 && r.status === 'overdue' ? (
@@ -607,7 +765,12 @@ export default function LoanDetail() {
                     fmt(r.balance)
                   ),
               },
-              { key: 'closing', header: 'Closing', num: true, render: (r) => fmt(r.closing_balance) },
+              {
+                key: 'closing',
+                header: 'Principal after',
+                num: true,
+                render: (r) => fmt(r.closing_balance),
+              },
               { key: 'status', header: 'Status', render: (r) => <Badge value={r.status} /> },
               { key: 'paid_on', header: 'Paid on', render: (r) => r.paid_date || '-' },
             ]}
@@ -809,7 +972,7 @@ export default function LoanDetail() {
                   {dateTime(note.created_at)} · {note.author_name || 'system'}
                   {note.next_action_date ? ` · next action ${note.next_action_date}` : ''}
                   {note.promised_amount
-                    ? ` · promised ${money(note.promised_amount)}${
+                    ? ` · promised ${lmoney(note.promised_amount)}${
                         note.promised_date ? ` by ${note.promised_date}` : ''
                       }`
                     : ''}
@@ -881,7 +1044,11 @@ export default function LoanDetail() {
               num: true,
               render: (t) => fmt(t.charge_component),
             },
-            { key: 'method', header: 'Method', render: (t) => t.method || '-' },
+            {
+              key: 'method',
+              header: 'Method',
+              render: (t) => (t.method ? humanise(t.method) : '-'),
+            },
             { key: 'reference', header: 'Reference', render: (t) => t.reference || '-' },
             { key: 'narration', header: 'Narration', render: (t) => t.narration || '' },
             {
@@ -926,7 +1093,7 @@ export default function LoanDetail() {
         >
           <p className="muted">
             Disbursing generates the amortisation schedule and posts the advance net of the{' '}
-            {money((num(loan.admin_fee) ?? 0) + (num(loan.insurance_fee) ?? 0))} upfront fees.
+            {lmoney((num(loan.admin_fee) ?? 0) + (num(loan.insurance_fee) ?? 0))} upfront fees.
           </p>
           <PeriodNotice date={today()} />
           <div className="grid cols-2">
@@ -976,7 +1143,7 @@ export default function LoanDetail() {
           <div className="grid cols-2">
             <Field label="What it is for" name="name" required />
             <Field
-              label={`Amount (${getCurrency()})`}
+              label={`Amount (${code})`}
               type="number"
               step="0.01"
               min="0.01"
@@ -1053,7 +1220,7 @@ export default function LoanDetail() {
           <Field label="Description" name="description" required />
           <div className="grid cols-2">
             <Field
-              label={`Estimated value (${getCurrency()})`}
+              label={`Estimated value (${code})`}
               type="number"
               step="0.01"
               min="0"
@@ -1080,7 +1247,7 @@ export default function LoanDetail() {
           </p>
           <div className="grid cols-2">
             <Field
-              label={`Amount (${getCurrency()})`}
+              label={`Amount (${code})`}
               type="number"
               step="0.01"
               min="0.01"
@@ -1118,7 +1285,7 @@ export default function LoanDetail() {
           <div className="grid cols-3">
             <Field label="Next action date" type="date" name="next_action_date" />
             <Field
-              label={`Amount promised (${getCurrency()})`}
+              label={`Amount promised (${code})`}
               type="number"
               step="0.01"
               min="0"
@@ -1140,7 +1307,7 @@ export default function LoanDetail() {
           <PeriodNotice date={today()} />
           <div className="grid cols-2">
             <Field
-              label={`Amount (${getCurrency()})`}
+              label={`Amount (${code})`}
               type="number"
               step="0.01"
               min="0.01"
@@ -1198,7 +1365,7 @@ export default function LoanDetail() {
           onSubmit={(v) => run(post(`/api/loans/${id}/waive-penalties`, v), 'Penalties waived')}
         >
           <Field
-            label={`Amount (maximum ${fmt(loan.penalties_outstanding)})`}
+            label={`Amount (${code}, at most ${fmt(loan.penalties_outstanding)})`}
             type="number"
             step="0.01"
             min="0.01"
@@ -1253,7 +1420,7 @@ export default function LoanDetail() {
               type="number"
               step="0.001"
               name="new_interest_rate_pct"
-              hint={`Blank keeps ${loan.interest_rate_pct}`}
+              hint={`Blank keeps ${pct(loan.interest_rate_pct)}`}
             />
             <Field label="First instalment date" type="date" name="first_instalment_date" />
             <Field label="Narration" name="narration" defaultValue="Loan rescheduled" />
@@ -1369,7 +1536,8 @@ export default function LoanDetail() {
               ['Product', statement.product],
               [
                 'Principal',
-                `${lmoney(statement.principal)} at ${pct(statement.rate_pct)}/month over ${statement.term} months`,
+                `${lmoney(statement.principal)} at ${pct(statement.rate_pct)}/month over ` +
+                  termText(statement.term, loan.repayment_frequency),
               ],
               [
                 'Disbursed',

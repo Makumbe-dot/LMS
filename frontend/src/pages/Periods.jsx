@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import DataTable from '../components/DataTable.jsx'
 import { FormModal } from '../components/Modal.jsx'
@@ -6,7 +6,7 @@ import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Field, KeyValues, Kpi, Loading, PageHeader } from '../components/ui.jsx'
 import { get, post } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { dateOnly, fmt, money } from '../lib/format.js'
+import { dateOnly, fmt, money, plural } from '../lib/format.js'
 import { useOrg } from '../lib/org.jsx'
 import { useApi } from '../lib/useApi.js'
 
@@ -36,10 +36,20 @@ function CheckRow({ check }) {
   )
 }
 
-/** A month's state, saying whether it is shut in its own right or by a later close. */
+/**
+ * A month's state, saying whether it is shut in its own right or by a later close.
+ * An open month that has ended is waiting to be signed off, and says so, rather
+ * than showing the same "Open" as the month still being traded in.
+ */
 function StateTag({ month }) {
   if (month.state === 'open') {
-    return <span className={month.has_ended ? 'tag-warn' : 'tag-ok'}>Open</span>
+    return month.has_ended ? (
+      <span className="tag-warn" title="This month has ended and is still open">
+        Ready to close
+      </span>
+    ) : (
+      <span className="tag-ok">Open</span>
+    )
   }
   return (
     <span className="tag-ok" title={month.closed_by_implication ? 'Shut by a later close' : ''}>
@@ -53,14 +63,24 @@ export default function Periods() {
   const { can } = useAuth()
   const { reload: reloadOrg } = useOrg()
   const { toast, toastError } = useToast()
-  const [year, setYear] = useState(new Date().getFullYear())
+  // Null until chosen: the register then opens on the year of the next month to
+  // close, so the tile's "Next month to close" has its Close button on screen.
+  const [year, setYear] = useState(null)
   const [action, setAction] = useState(null)
   const [preflight, setPreflight] = useState(null)
   const [force, setForce] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  const { data, error, loading, reload } = useApi(`/api/periods?year=${year}`)
+  const { data, error, loading, reload } = useApi(
+    `/api/periods${year === null ? '' : `?year=${year}`}`,
+  )
   const canAccount = can('accounting')
+  const shownYear = year ?? data?.year ?? new Date().getFullYear()
+
+  useEffect(() => {
+    const next = data?.next_to_close
+    if (year === null && next && next.year !== data.year) setYear(next.year)
+  }, [year, data])
 
   async function run(promise, message) {
     setBusy(true)
@@ -94,6 +114,7 @@ export default function Periods() {
   for (let y = new Date().getFullYear() + 1; y >= new Date().getFullYear() - 5; y -= 1) {
     years.push(y)
   }
+  if (!years.includes(shownYear)) years.push(shownYear)
 
   return (
     <>
@@ -101,7 +122,7 @@ export default function Periods() {
         title="Period close"
         meta="Freeze a month so nothing new can be posted into it, and keep the trial balance it was signed off on"
       >
-        <select value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year">
+        <select value={shownYear} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year">
           {years.map((y) => (
             <option key={y} value={y}>
               {y}
@@ -127,7 +148,7 @@ export default function Periods() {
             <Kpi
               label="Earliest postable date"
               value={
-                data.earliest_postable_date ? dateOnly(data.earliest_postable_date) : 'any date'
+                data.earliest_postable_date ? dateOnly(data.earliest_postable_date) : 'Any date'
               }
               sub="enforced on every posting"
             />
@@ -143,7 +164,11 @@ export default function Periods() {
             <Kpi
               label="Reopened periods"
               value={data.reopened_periods}
-              sub={data.reopened_periods ? 'each one is in the audit trail' : 'none'}
+              sub={
+                data.reopened_periods
+                  ? 'each one is in the audit trail'
+                  : 'a reopen needs a reason and is audited'
+              }
             />
           </div>
 
@@ -178,7 +203,7 @@ export default function Periods() {
                 render: (r) =>
                   r.period?.closed_at ? (
                     <>
-                      {r.period.closed_by_name || 'system'}
+                      {r.period.closed_by_name || 'System'}
                       <br />
                       <span className="muted">{dateOnly(r.period.closed_at)}</span>
                     </>
@@ -195,7 +220,9 @@ export default function Periods() {
                     <>
                       {fmt(r.period.snapshot_debits)}
                       <br />
-                      <span className="muted">{r.period.snapshot_entries} entries</span>
+                      <span className="muted">
+                        {plural(r.period.snapshot_entries, 'entry', 'entries')}
+                      </span>
                     </>
                   ) : (
                     '-'
@@ -290,7 +317,7 @@ export default function Periods() {
               ['Entries in the month', preflight.entries],
               [
                 'After closing',
-                `nothing can be posted on or before ${dateOnly(preflight.end_date)}`,
+                `Nothing can be posted on or before ${dateOnly(preflight.end_date)}`,
               ],
             ]}
           />

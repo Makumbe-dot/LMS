@@ -609,6 +609,15 @@ def top_up_quote(old_loan: Loan, product: LoanProduct, principal: Decimal, term:
     if old_loan.status != LoanStatus.ACTIVE:
         raise BusinessRuleError(f"Loan {old_loan.loan_no} is {old_loan.status}; only an active "
                                 f"loan can be topped up")
+    # The old loan is settled out of the new one's proceeds, figure for figure, so
+    # the two must be in one currency: a ZWG advance less a USD settlement is no
+    # amount at all.
+    old_currency = fx.normalise(old_loan.currency) or fx.base_currency()
+    new_currency = fx.normalise(product.currency) or fx.base_currency()
+    if old_currency != new_currency:
+        raise BusinessRuleError(
+            f"{old_loan.loan_no} is in {old_currency} and {product.name} lends in "
+            f"{new_currency}; a top-up must be in the same currency as the loan it settles")
     as_of = as_of or date.today()
     settlement = settlement_quote(old_loan, as_of)
     new_quote = quote(product, principal, term, as_of, old_loan.borrower)

@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 
 from ..audit import audit
+from ..client import client_ip
 from ..exceptions import BusinessRuleError, NotFound
 from ..models import (
     LoanStatus,
@@ -54,7 +55,7 @@ class PortalLoginThrottle(_ByAddress):
 
 
 def _client(request):
-    return request.META.get("REMOTE_ADDR"), request.headers.get("User-Agent")
+    return client_ip(request), request.headers.get("User-Agent")
 
 
 def portal_view(methods, *, login=False, html=False):
@@ -109,6 +110,15 @@ def _summary(loan) -> dict:
 
 
 # ---------------------------------------------------------------- signing in
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def status_view(request):
+    """Whether the portal is open, so its page can say so before a borrower types
+    in their ID and phone rather than after. Nothing else about the institution."""
+    return Response({"open": OrganisationSetting.load().portal_enabled})
+
+
 @portal_view(["POST"], login=True)
 def login(request):
     """{"national_id", "phone"} -> {"challenge"}; a code is texted if they match."""

@@ -245,6 +245,8 @@ export default function Till() {
 
       <div className="card">
         <h3>Recent tills</h3>
+        {/* Above the table, where the other lists put their count and pages. */}
+        <Pager meta={history.data} onPage={setPage} noun="tills" />
         <DataTable
           caption="Recent tills"
           rows={history.data?.results || []}
@@ -263,7 +265,6 @@ export default function Till() {
             { key: 'entry', header: 'Posted as', render: (t) => t.variance_entry_no || '-' },
           ]}
         />
-        <Pager meta={history.data} onPage={setPage} noun="tills" />
       </div>
 
       {action === 'open' ? (

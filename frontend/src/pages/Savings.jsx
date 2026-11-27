@@ -247,14 +247,24 @@ export default function Savings() {
             sub={`${summary.data.dormant_accounts} dormant`}
           />
           <Kpi label="All accounts" value={summary.data.accounts} sub={`${summary.data.closed_accounts} closed`} />
+          {/* Laid out as a Kpi is: the tile is a flex row (icon, then body), so
+              without the body the label and each product sat side by side. */}
           <div className="kpi">
-            <div className="label">By product</div>
-            {summary.data.by_product.map((row) => (
-              <div className="status-row" key={row.product}>
-                <span>{row.product}</span>
-                <b>{money(row.balance, row.currency)}</b>
-              </div>
-            ))}
+            <div className="kpi-body">
+              <div className="label">By product</div>
+              {summary.data.by_product.length ? (
+                <div className="status-list" style={{ marginTop: 5 }}>
+                  {summary.data.by_product.map((row) => (
+                    <div className="status-row" key={row.product} style={{ gap: 10 }}>
+                      <span>{row.product}</span>
+                      <b style={{ whiteSpace: 'nowrap' }}>{money(row.balance, row.currency)}</b>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="sub">No accounts yet</div>
+              )}
+            </div>
           </div>
         </div>
       ) : null}

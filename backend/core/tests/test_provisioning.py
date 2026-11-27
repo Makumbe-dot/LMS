@@ -5,7 +5,6 @@ ensure_chart_of_accounts(), so every ledger posting in that file is silently
 skipped. A provisioning test needs a real chart of accounts.
 """
 from datetime import date
-from decimal import Decimal
 from io import StringIO
 
 from django.core.management import call_command

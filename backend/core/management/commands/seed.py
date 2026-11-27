@@ -256,7 +256,7 @@ class Command(BaseCommand):
             return
 
         config = OrganisationSetting.load()
-        config.name = "Simba Microfinance"
+        config.name = "Zinmad Capital"
         config.currency = "USD"
         config.address = "12 Samora Machel Avenue, Harare"
         config.phone = "0242 700 100"

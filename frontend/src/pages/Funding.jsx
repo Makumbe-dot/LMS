@@ -18,7 +18,7 @@ import {
 import { get, post, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 import { currencyOf, isForeign } from '../lib/currency.js'
-import { dateOnly, fmt, getCurrency, money, num, pct, today } from '../lib/format.js'
+import { dateOnly, fmt, getCurrency, money, num, pct, plural, today } from '../lib/format.js'
 import { useOrg } from '../lib/org.jsx'
 import { PeriodNotice, useMinPostingDate } from '../lib/periods.jsx'
 import { useApi } from '../lib/useApi.js'
@@ -86,7 +86,7 @@ export default function Funding() {
   return (
     <>
       <PageHeader
-        title="Funding and capital"
+        title="Funding & capital"
         meta="Shareholders' capital and funder borrowings — what pays for the loan book"
       >
         <button type="button" className="btn" onClick={reload}>
@@ -143,7 +143,7 @@ export default function Funding() {
           <Kpi
             label="Available to draw"
             value={money(kpis.available)}
-            sub={`${kpis.open_facilities} open facility/ies`}
+            sub={plural(kpis.open_facilities, 'open facility', 'open facilities')}
           />
           <Kpi
             label="Capital contributed"
@@ -158,7 +158,7 @@ export default function Funding() {
       ) : null}
 
       {kpis?.maturing_soon?.length ? (
-        <div className="banner">
+        <div className="banner warn">
           <strong>Maturing within 90 days: </strong>
           {kpis.maturing_soon
             .map(
@@ -202,7 +202,6 @@ export default function Funding() {
 
       {ready && tab === 'facilities' ? (
         <>
-          <Pager meta={data} onPage={setPage} noun="facilities" />
           <DataTable
             caption="Funding facilities"
             rows={data.results}
@@ -210,10 +209,28 @@ export default function Funding() {
             onRowClick={(r) => openDetail(r.id)}
             empty="No facility yet — open one to record what the institution has borrowed"
             columns={[
-              { key: 'no', header: 'Facility', render: (r) => r.facility_no },
-              { key: 'funder', header: 'Funder', render: (r) => r.funder_name },
-              { key: 'name', header: 'Line', render: (r) => r.name },
-              { key: 'currency', header: 'Currency', render: (r) => currencyOf(r.currency) },
+              {
+                // The line's name and currency under the facility number, so the
+                // balances fit beside it.
+                key: 'no',
+                header: 'Facility',
+                render: (r) => (
+                  <>
+                    <div>{r.facility_no}</div>
+                    <small className="muted">{currencyOf(r.currency)}</small>
+                  </>
+                ),
+              },
+              {
+                key: 'funder',
+                header: 'Funder',
+                render: (r) => (
+                  <>
+                    <div>{r.funder_name}</div>
+                    <small className="muted">{r.name}</small>
+                  </>
+                ),
+              },
               {
                 key: 'state',
                 header: 'State',
@@ -246,12 +263,12 @@ export default function Funding() {
               },
             ]}
           />
+          <Pager meta={data} onPage={setPage} noun="facilities" />
         </>
       ) : null}
 
       {ready && tab === 'capital' ? (
         <>
-          <Pager meta={data} onPage={setPage} noun="movements" />
           <DataTable
             caption="Capital movements"
             rows={data.results}
@@ -292,6 +309,7 @@ export default function Funding() {
               },
             ]}
           />
+          <Pager meta={data} onPage={setPage} noun="movements" />
         </>
       ) : null}
 
@@ -320,7 +338,7 @@ export default function Funding() {
               ['Started', dateOnly(detail.start_date)],
               ['Matures', detail.maturity_date ? dateOnly(detail.maturity_date) : '—'],
               ['Terms', detail.repayment_terms || '—'],
-              ['Interest accrued to', detail.last_accrual_date ? dateOnly(detail.last_accrual_date) : 'never'],
+              ['Interest accrued to', detail.last_accrual_date ? dateOnly(detail.last_accrual_date) : 'Never'],
               ['Total drawn', money(detail.totals.total_drawn, currencyOf(detail.currency))],
               ['Total repaid', money(detail.totals.total_repaid, currencyOf(detail.currency))],
               ['Total interest paid', money(detail.totals.total_interest_paid, currencyOf(detail.currency))],

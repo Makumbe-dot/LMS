@@ -46,7 +46,6 @@ from ..exceptions import BusinessRuleError, NotFound, PeriodClosedError
 from ..models import (
     AccountingPeriod,
     JournalEntry,
-    Loan,
     LoanStatus,
     PeriodState,
     Transaction,

@@ -107,7 +107,7 @@ export default function Loans() {
         <Loading what="Loading loans" />
       ) : (
         <>
-          <Pager meta={data} onPage={setPage} noun="loans" />
+          <Pager meta={data} onPage={setPage} noun="loans" counted />
           <LoanTable loans={data?.results || []} empty="No loans match these filters" />
         </>
       )}

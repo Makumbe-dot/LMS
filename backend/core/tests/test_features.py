@@ -13,11 +13,9 @@ from rest_framework.test import APIClient, APITestCase
 from core.models import (
     RIGHT_PRESETS,
     Branch,
-    LoanStatus,
     Notification,
     NotificationStatus,
     OrganisationSetting,
-    RateMethod,
     Role,
     User,
 )

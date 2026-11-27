@@ -89,8 +89,8 @@ class CollectionsTests(LoanFixtures):
         self.assertEqual(rows[1]["loan_no"], deeper["loan_no"])
 
     def test_notes_need_the_collections_right(self):
-        clerk = User.objects.create_user("clerk", "clerk-pass1", full_name="Clerk",
-                                         rights=["cash"])
+        User.objects.create_user("clerk", "clerk-pass1", full_name="Clerk",
+                                 rights=["cash"])
         response = self.client_for("clerk", "clerk-pass1").post(
             f"/api/loans/{self.late['id']}/notes", {"body": "x"}, format="json")
         self.assertEqual(response.status_code, 403)

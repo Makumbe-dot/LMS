@@ -7,7 +7,6 @@ damaging the books it is added to: four eyes, no control accounts, cash guarded,
 closed months refused, reversal rather than deletion.
 """
 from datetime import date
-from decimal import Decimal
 
 from core.models import JournalEntry, ManualJournal, Role, User
 from core.services import funding as funding_svc

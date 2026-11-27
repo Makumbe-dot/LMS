@@ -29,6 +29,7 @@ const USERS = [
   { id: 1, username: 'admin', full_name: 'Admin', role: 'admin', rights: ['borrowers', 'approve', 'cash'], is_active: true },
   { id: 2, username: 'tendai', full_name: 'Tendai Moyo', role: 'user', rights: ['cash'], is_active: true },
   { id: 3, username: 'board', full_name: 'Board', role: 'user', rights: [], is_active: true },
+  { id: 4, username: 'rudo', full_name: 'Rudo Banda', role: 'user', rights: ['borrowers', 'approve'], is_active: true },
 ]
 
 function setUp() {
@@ -45,6 +46,20 @@ describe('the Users page', () => {
     expect(row).toHaveTextContent('Cash and repayments')
     expect(screen.getByText('board').closest('tr')).toHaveTextContent('Read only')
     expect(screen.getByText('admin').closest('tr')).toHaveTextContent('Administrator')
+  })
+
+  it('counts several rights in the table and names them in a tooltip', async () => {
+    setUp()
+    const row = (await screen.findByText('rudo')).closest('tr')
+    const summary = within(row).getByText('2 rights')
+    expect(summary).toHaveAttribute('title', 'Borrowers and groups, Approve and reject loans')
+  })
+
+  it('shows the organisation limit as money in the approval-limit hint', async () => {
+    setUp()
+    await userEvent.click(await screen.findByText('rudo'))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/organisation's limit of USD 2,000\.00/)).toBeInTheDocument()
   })
 
   it('saves the rights ticked, with no role below administrator', async () => {

@@ -8,7 +8,7 @@ import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Field, KeyValues, Loading, PageHeader } from '../components/ui.jsx'
 import { del, post, postForm } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { INCOME_SOURCES, bytes, dateOnly, dateTime, humanise, money } from '../lib/format.js'
+import { INCOME_SOURCES, bytes, dateOnly, dateTime, humanise, money, plural } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 /**
@@ -51,15 +51,15 @@ function BureauCard({ borrowerId, mayEdit }) {
       </div>
       {!data.configured ? (
         <p className="muted" style={{ marginBottom: 0 }}>
-          No credit bureau is connected. The scorecard reads this book only; set BUREAU_BACKEND in
-          the backend settings once the institution has a bureau contract.
+          No credit bureau is connected, so the scorecard reads this book only. Ask your
+          administrator to connect a credit bureau once the institution has a bureau contract.
         </p>
       ) : (
         <>
           {data.demo ? (
-            <p className="banner" style={{ borderLeftColor: 'var(--warn)' }}>
-              The bureau is in demo mode: reports are made up from the national ID and leave this
-              machine never.
+            <p className="banner warn">
+              The bureau is in demo mode: reports are made up from the national ID and never leave
+              this machine.
             </p>
           ) : null}
           {latest ? (
@@ -72,7 +72,7 @@ function BureauCard({ borrowerId, mayEdit }) {
                   'In arrears elsewhere',
                   latest.accounts_in_arrears ? (
                     <span className="tag-danger">
-                      {latest.accounts_in_arrears} (worst {latest.worst_days_in_arrears} days)
+                      {latest.accounts_in_arrears} (worst {plural(latest.worst_days_in_arrears, 'day')})
                     </span>
                   ) : (
                     <span className="tag-ok">None</span>
@@ -88,8 +88,8 @@ function BureauCard({ borrowerId, mayEdit }) {
             />
           ) : (
             <p className="muted">
-              No report inside the last {data.valid_days} days. The scorecard will use one once it
-              is run.
+              No report inside the last {plural(data.valid_days, 'day')}. The scorecard will use one
+              once it is run.
             </p>
           )}
           {rows.length > 1 || (rows.length === 1 && !latest) ? (
@@ -124,6 +124,10 @@ const DOC_TYPES = [
   ['agreement', 'Signed loan agreement'],
   ['other', 'Other'],
 ]
+const DOC_LABEL = Object.fromEntries(DOC_TYPES)
+
+// Stored as a letter; anything else (an import, an older record) is shown as typed.
+const GENDER = { M: 'Male', F: 'Female' }
 
 export default function BorrowerDetail() {
   const { id } = useParams()
@@ -210,12 +214,24 @@ export default function BorrowerDetail() {
             <Link className="btn" to={`/borrowers/${id}/edit`}>
               Edit
             </Link>
-            <Link className="btn primary" to={`/loans/new?borrower=${b.id}`}>
-              New loan
-            </Link>
+            {/* The server refuses a loan to a blacklisted borrower; the button
+                would only lead to that refusal. */}
+            {b.is_blacklisted ? null : (
+              <Link className="btn primary" to={`/loans/new?borrower=${b.id}`}>
+                New loan
+              </Link>
+            )}
           </>
         ) : null}
       </PageHeader>
+
+      {b.is_blacklisted ? (
+        <div className="banner" role="status">
+          <strong>This borrower is blacklisted. </strong>
+          No new loan can be made to them
+          {mayEdit ? '. If that is wrong, clear the flag under Edit.' : '.'}
+        </div>
+      ) : null}
 
       <div className="grid cols-2">
         <div className="card">
@@ -229,14 +245,14 @@ export default function BorrowerDetail() {
               ['Paid out to', [b.bank_name, b.bank_account_no].filter(Boolean).join(' · ') || `Mobile money ${b.mobile_wallet || b.phone}`],
               ['Email', b.email || '-'],
               ['Date of birth', b.date_of_birth || '-'],
-              ['Gender', b.gender || '-'],
+              ['Gender', GENDER[b.gender] || b.gender || '-'],
               ['Address', b.address || '-'],
               [
                 'KYC',
                 b.kyc_verified ? (
                   <span className="tag-ok">Verified</span>
                 ) : (
-                  <span className="tag-danger">Not verified</span>
+                  <span className="tag-warn">Pending</span>
                 ),
               ],
               [
@@ -354,7 +370,8 @@ export default function BorrowerDetail() {
               <div>
                 <strong>{document.original_name}</strong>
                 <div className="file-meta">
-                  {humanise(document.doc_type)} · {bytes(document.size_bytes)} ·{' '}
+                  {DOC_LABEL[document.doc_type] || humanise(document.doc_type)} ·{' '}
+                  {bytes(document.size_bytes)} ·{' '}
                   {dateOnly(document.uploaded_at)}
                   {document.uploaded_by_name ? ` · ${document.uploaded_by_name}` : ''}
                   {document.note ? ` · ${document.note}` : ''}

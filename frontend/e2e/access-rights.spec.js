@@ -12,9 +12,9 @@ test('a read-only viewer sees no buttons that would change anything', async ({ p
   // A pending application, which an officer would see Approve and Reject on.
   await page.getByLabel('Filter by status').selectOption('pending')
   const rows = page.getByRole('table', { name: 'Loans' }).getByRole('row')
-  await expect(rows.nth(1)).toContainText('pending')
+  await expect(rows.nth(1)).toContainText('Pending')
   await rows.nth(1).click()
-  await expect(page.getByRole('heading', { level: 2, name: /^LN/ })).toContainText('pending')
+  await expect(page.getByRole('heading', { level: 2, name: /^LN/ })).toContainText('Pending')
   await expect(page.getByRole('button', { name: 'Statement' })).toBeVisible()
   for (const name of ['Approve', 'Reject', 'Disburse', 'Post repayment']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)

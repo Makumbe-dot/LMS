@@ -25,6 +25,9 @@ export default defineConfig({
     // Only src/. Without this, vitest walks node_modules looking for specs.
     include: ['src/**/*.test.{js,jsx}'],
     restoreMocks: true,
+    // The portal test types a national ID, a phone number and a code key by key;
+    // with every file's jsdom starting at once it ran past the 5s default.
+    testTimeout: 15000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{js,jsx}'],

@@ -6,7 +6,7 @@ import { useToast } from '../components/Toast.jsx'
 import { Check, ErrorBanner, Field, Loading, PageHeader } from '../components/ui.jsx'
 import { patch, post } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { fmt, frequencyLabel, getCurrency, pct, rateMethodLabel, termUnit } from '../lib/format.js'
+import { fmt, getCurrency, num, pct, plural, rateMethodLabel, termUnit } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 const NUMERIC = [
@@ -14,6 +14,31 @@ const NUMERIC = [
   'admin_fee_pct', 'insurance_fee_pct', 'penalty_rate_pct_per_day', 'grace_days',
   'max_instalment_to_salary_pct', 'max_instalment_to_business_pct',
 ]
+
+/**
+ * A product's fees in one cell: what is deducted at disbursement on the first
+ * line, the penalty for lateness under it. Four narrow columns of percentages
+ * pushed the affordability cap and the active flag off a desktop screen.
+ */
+function Fees({ product: r }) {
+  const upfront = [
+    (num(r.admin_fee_pct) ?? 0) > 0 ? `${pct(r.admin_fee_pct)} admin` : null,
+    (num(r.insurance_fee_pct) ?? 0) > 0 ? `${pct(r.insurance_fee_pct)} credit life` : null,
+  ].filter(Boolean)
+  const penalty =
+    (num(r.penalty_rate_pct_per_day) ?? 0) > 0
+      ? `${pct(r.penalty_rate_pct_per_day)}/day penalty ${
+          Number(r.grace_days) > 0 ? `after ${plural(r.grace_days, 'day')}` : 'from the due date'
+        }`
+      : 'No penalty'
+  return (
+    <>
+      {upfront.length ? upfront.join(' · ') : 'No upfront fees'}
+      <br />
+      <span className="muted">{penalty}</span>
+    </>
+  )
+}
 
 export default function Products() {
   const { can } = useAuth()
@@ -50,7 +75,7 @@ export default function Products() {
   return (
     <>
       <PageHeader
-        title="Loan products"
+        title="Products"
         meta="Pricing, limits, fees and the affordability cap applied to every application"
       >
         {canSetup ? (
@@ -70,46 +95,46 @@ export default function Products() {
           onRowClick={canSetup ? (row) => setEditing(row) : undefined}
           empty="No products defined"
           columns={[
-            { key: 'code', header: 'Code', render: (r) => r.code },
-            { key: 'name', header: 'Name', render: (r) => r.name },
-            { key: 'currency', header: 'Currency', render: (r) => r.currency || getCurrency() },
+            {
+              // The code and any foreign currency under the name, so eight
+              // columns fit a laptop screen.
+              key: 'name',
+              header: 'Product',
+              render: (r) => (
+                <>
+                  <div>{r.name}</div>
+                  <small className="muted">
+                    {r.code}
+                    {r.currency && r.currency !== getCurrency() ? ` · lends in ${r.currency}` : ''}
+                  </small>
+                </>
+              ),
+            },
             {
               key: 'rate',
               header: 'Rate/month',
               num: true,
-              render: (r) => pct(r.interest_rate_pct),
+              render: (r) => (
+                <>
+                  {pct(r.interest_rate_pct)}
+                  <br />
+                  <span className="muted">{rateMethodLabel(r.rate_method)}</span>
+                </>
+              ),
             },
-            { key: 'method', header: 'Method', render: (r) => rateMethodLabel(r.rate_method) },
             {
               key: 'range',
-              header: 'Amount range',
-              render: (r) => `${fmt(r.min_amount)} - ${fmt(r.max_amount)}`,
-            },
-            {
-              key: 'frequency',
-              header: 'Repaid',
-              render: (r) => frequencyLabel(r.repayment_frequency),
+              header: 'Amount',
+              render: (r) => `${fmt(r.min_amount)} to ${fmt(r.max_amount)}`,
             },
             {
               key: 'term',
               header: 'Term',
+              // The unit says how it is repaid: "1–6 months", "4–16 weeks".
               render: (r) =>
-                `${r.min_term_months} - ${r.max_term_months} ${termUnit(r.repayment_frequency)}`,
+                `${r.min_term_months}–${r.max_term_months} ${termUnit(r.repayment_frequency)}`,
             },
-            { key: 'admin', header: 'Admin fee', num: true, render: (r) => pct(r.admin_fee_pct) },
-            {
-              key: 'life',
-              header: 'Credit life',
-              num: true,
-              render: (r) => pct(r.insurance_fee_pct),
-            },
-            {
-              key: 'penalty',
-              header: 'Penalty/day',
-              num: true,
-              render: (r) => pct(r.penalty_rate_pct_per_day),
-            },
-            { key: 'grace', header: 'Grace', num: true, render: (r) => `${r.grace_days}d` },
+            { key: 'fees', header: 'Fees', render: (r) => <Fees product={r} /> },
             {
               key: 'cap',
               header: 'Max of income',

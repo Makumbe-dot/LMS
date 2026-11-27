@@ -5,7 +5,7 @@ import { LogoMark } from '../brand/Brand.jsx'
 import DataTable from '../components/DataTable.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Field, Loading } from '../components/ui.jsx'
-import { dateOnly, fmt } from '../lib/format.js'
+import { dateOnly, fmt, plural, termUnit } from '../lib/format.js'
 import {
   getPortalToken,
   portalGet,
@@ -79,6 +79,34 @@ function PortalLogin({ onSignedIn }) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  // Whether the institution has the portal switched on, asked before anything is
+  // typed: a borrower used to learn it was closed only after asking for a code.
+  // If the question itself fails, the form shows and the server still decides.
+  const [open, setOpen] = useState(true)
+  useEffect(() => {
+    let live = true
+    portalGet('/api/portal/status')
+      .then((result) => live && setOpen(result?.open !== false))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
+
+  if (!open) {
+    return (
+      <div className="card portal-login" role="status">
+        <h2>The portal is closed</h2>
+        <p className="muted">
+          Signing in online is not available at the moment. Please contact your branch about
+          your loan.
+        </p>
+        <p className="muted" style={{ marginTop: 16, fontSize: 13 }}>
+          New client? <Link to="/apply">Apply for a loan</Link>
+        </p>
+      </div>
+    )
+  }
 
   async function submit(event) {
     event.preventDefault()
@@ -189,7 +217,7 @@ function PortalHome() {
               <strong>{loan.loan_no}</strong>
               <span className={Number(loan.arrears) > 0 ? 'tag-danger' : 'tag-ok'}>
                 {Number(loan.arrears) > 0
-                  ? `${loan.days_in_arrears} days overdue`
+                  ? `${plural(loan.days_in_arrears, 'day')} overdue`
                   : loan.status_label}
               </span>
             </div>
@@ -300,20 +328,35 @@ function PortalHome() {
 function PortalApplyForm({ onDone }) {
   const { toast } = useToast()
   const [products, setProducts] = useState([])
+  const [productsFailed, setProductsFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [productId, setProductId] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
 
+  // If the list does not arrive, say so: an empty select and a dead Send button
+  // give no reason.
   useEffect(() => {
+    let live = true
+    setProductsFailed(false)
     fetch(`${import.meta.env.VITE_API_BASE || ''}/api/public/products`)
-      .then((res) => (res.ok ? res.json() : []))
-      .then((list) => {
-        setProducts(list)
-        if (list.length) setProductId(String(list[0].id))
+      .then((res) => {
+        if (!res.ok) throw new Error(`products: ${res.status}`)
+        return res.json()
       })
-      .catch(() => setProducts([]))
-  }, [])
+      .then((list) => {
+        if (!live) return
+        setProducts(list)
+        if (list.length) setProductId((current) => current || String(list[0].id))
+      })
+      .catch(() => live && setProductsFailed(true))
+    return () => {
+      live = false
+    }
+  }, [attempt])
   const product = products.find((p) => String(p.id) === productId)
+  // A term is a number of instalments, so a weekly loan's is counted in weeks.
+  const unit = termUnit(product?.frequency)
 
   async function submit(event) {
     event.preventDefault()
@@ -357,16 +400,24 @@ function PortalApplyForm({ onDone }) {
           hint={product ? `${product.currency} ${fmt(product.min_amount)} to ${fmt(product.max_amount)}` : undefined}
         />
         <Field
-          label="Months"
+          label={`Over how many ${unit}`}
           name="term_months"
           type="number"
           min={product?.min_term}
           max={product?.max_term}
           required
-          hint={product ? `${product.min_term} to ${product.max_term}` : undefined}
+          hint={product ? `${product.min_term} to ${product.max_term} ${unit}` : undefined}
         />
       </div>
       <Field label="What it is for" name="purpose" maxLength={200} />
+      {productsFailed ? (
+        <p className="tag-danger">
+          We could not load the loans we offer.{' '}
+          <button type="button" className="btn-link" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
+        </p>
+      ) : null}
       {error ? <p className="tag-danger">{error.message}</p> : null}
       <div className="row" style={{ gap: 8 }}>
         <button type="submit" className="btn primary" disabled={busy || !products.length}>

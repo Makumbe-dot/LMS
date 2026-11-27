@@ -6,7 +6,7 @@ import { useToast } from '../components/Toast.jsx'
 import { ExportButtons, ErrorBanner, Loading, PageHeader } from '../components/ui.jsx'
 import { post, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { dateOnly, firstOfMonth, fmt, today } from '../lib/format.js'
+import { dateOnly, firstOfMonth, fmt, humanise, plural, today } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 const PROMISE_TONE = { kept: 'tag-ok', pending: 'tag-warn', broken: 'tag-danger' }
@@ -24,7 +24,7 @@ export default function CollectionsWork() {
   return (
     <>
       <PageHeader
-        title="Collections work"
+        title="Work queue"
         meta="Overdue loans, who is working each one, and the promises made."
       />
       <div className="tabs" role="tablist" aria-label="Collections views">
@@ -69,7 +69,7 @@ function Queue({ who }) {
         loan_ids: selected,
         collector_id: collectorId === '' ? null : Number(collectorId),
       })
-      toast(`${result.changed} loan(s) reassigned`)
+      toast(`${plural(result.changed, 'loan')} reassigned`)
       setSelected([])
       reload()
     } catch (err) {
@@ -85,7 +85,7 @@ function Queue({ who }) {
     <>
       <div className="row" style={{ margin: '12px 0', gap: 8, flexWrap: 'wrap' }}>
         <span className="muted">
-          {rows.length} loan{rows.length === 1 ? '' : 's'} in arrears
+          {plural(rows.length, 'loan')} in arrears
           {rows.some((r) => r.action_due)
             ? `, ${rows.filter((r) => r.action_due).length} with a follow-up due`
             : ''}
@@ -112,7 +112,7 @@ function Queue({ who }) {
             </select>
           </label>
         ) : null}
-        <ExportButtons path={path} name="collections_queue" small />
+        <ExportButtons path={path} name="collections_queue" />
       </div>
       <ErrorBanner error={error} onRetry={reload} />
       {loading && !data ? (
@@ -123,7 +123,7 @@ function Queue({ who }) {
           rows={rows}
           rowKey={(r) => r.loan_id}
           onRowClick={(r) => navigate(`/loans/${r.loan_id}?tab=notes`)}
-          empty="Nothing overdue here."
+          empty="Nothing overdue here"
           columns={[
             ...(mayAssign
               ? [
@@ -192,7 +192,7 @@ function Queue({ who }) {
               render: (r) =>
                 r.promise ? (
                   <span className={PROMISE_TONE[r.promise.state]}>
-                    {fmt(r.promise.amount)} by {dateOnly(r.promise.date)} · {r.promise.state}
+                    {fmt(r.promise.amount)} by {dateOnly(r.promise.date)} · {humanise(r.promise.state)}
                   </span>
                 ) : (
                   <span className="muted">-</span>
@@ -229,7 +229,7 @@ function Results() {
           <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
         </label>
         <span style={{ flex: 1 }} />
-        <ExportButtons path={path} name="collector_performance" small />
+        <ExportButtons path={path} name="collector_performance" />
       </div>
       <ErrorBanner error={error} onRetry={reload} />
       {loading && !data ? (
@@ -239,7 +239,7 @@ function Results() {
           caption="Results by collector"
           rows={data || []}
           rowKey={(r) => r.collector_id}
-          empty="No loans have been given to a collector yet."
+          empty="No loans have been given to a collector yet"
           columns={[
             { key: 'who', header: 'Collector', render: (r) => r.collector },
             { key: 'held', header: 'Loans held', num: true, render: (r) => r.loans_held },

@@ -6,12 +6,19 @@ import { dateTime } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 import { useToast } from './Toast.jsx'
 
+// The statuses the server will take a signature on.
 const SIGNABLE = ['pending', 'approved', 'active']
+// Still to be signed and paid out: the panel shows whether or not it is signed.
+const AWAITING = ['pending', 'approved']
 
 /**
  * The borrower's electronic signature on this loan's agreement: whether it holds
  * for the terms as they are now, and, for whoever handles applications, a code
  * texted to the borrower and the box to enter it at the counter.
+ *
+ * Once the money is out, an unsigned loan shows nothing: offering to text a
+ * signing code on a running loan read as a step still to do. A signature there,
+ * current or overtaken by a change of terms, is still shown.
  */
 export default function SignaturePanel({ loan }) {
   const { can } = useAuth()
@@ -21,6 +28,7 @@ export default function SignaturePanel({ loan }) {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   if (!path || !data) return null
+  if (!AWAITING.includes(loan.status) && !data.signed && !data.stale) return null
   const mayAct = can('loans')
 
   async function run(promise, message) {
@@ -48,7 +56,8 @@ export default function SignaturePanel({ loan }) {
       </>
     )
   } else if (data.stale) {
-    tone = 'banner'
+    // Red where it stops the disbursement, amber where it is only to put right.
+    tone = data.required && loan.status === 'approved' ? 'banner' : 'banner warn'
     text = (
       <>
         <strong>The signature no longer matches the terms.</strong> Something on the agreement
@@ -68,7 +77,7 @@ export default function SignaturePanel({ loan }) {
   }
 
   return (
-    <div className={tone} role={tone === 'banner' ? 'status' : undefined}>
+    <div className={tone} role={tone.startsWith('banner') ? 'status' : undefined}>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <span style={{ flex: 1, minWidth: 240 }}>{text}</span>
         {mayAct && !data.signed ? (

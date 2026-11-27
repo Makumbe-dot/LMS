@@ -5,10 +5,12 @@ import Modal from '../components/Modal.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Loading, PageHeader, Pager } from '../components/ui.jsx'
 import { post, qs } from '../lib/api.js'
-import { dateOnly, dateTime } from '../lib/format.js'
+import { dateOnly, dateTime, humanise, plural } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 const TONE = { ok: 'tag-ok', failed: 'tag-danger', running: 'tag-warn' }
+/** The JobStatus labels the history's `status_label` carries, for the jobs list too. */
+const STATUS_LABEL = { ok: 'Succeeded', failed: 'Failed', running: 'Running' }
 
 /**
  * The nightly and monthly jobs: whether each ran, how it went, and its history.
@@ -40,6 +42,7 @@ export default function Jobs() {
   }
 
   const attention = (data || []).filter((row) => row.needs_attention)
+  const jobLabel = (key) => (data || []).find((row) => row.key === key)?.label || humanise(key)
 
   return (
     <>
@@ -49,7 +52,10 @@ export default function Jobs() {
       />
       {attention.length ? (
         <div className="banner" role="status">
-          <strong>{attention.length} job(s) need attention. </strong>
+          <strong>
+            {plural(attention.length, 'job')} {attention.length === 1 ? 'needs' : 'need'}{' '}
+            attention.{' '}
+          </strong>
           {attention.some((row) => row.stale)
             ? 'A daily job has not succeeded for over a day: check that the scheduled task ' +
               'on the server is still running. '
@@ -90,7 +96,9 @@ export default function Jobs() {
               render: (r) =>
                 r.last_status ? (
                   <>
-                    <span className={TONE[r.last_status]}>{r.last_status}</span>{' '}
+                    <span className={TONE[r.last_status]}>
+                      {STATUS_LABEL[r.last_status] || humanise(r.last_status)}
+                    </span>{' '}
                     <small className="muted">{dateTime(r.last_run_at)}</small>
                     {r.last_error ? (
                       <div>
@@ -99,7 +107,7 @@ export default function Jobs() {
                     ) : null}
                   </>
                 ) : (
-                  <span className="muted">never</span>
+                  <span className="muted">Never</span>
                 ),
             },
             {
@@ -111,7 +119,7 @@ export default function Jobs() {
                     {dateTime(r.last_success_at)}
                   </span>
                 ) : (
-                  <span className={r.stale ? 'tag-warn' : 'muted'}>never</span>
+                  <span className={r.stale ? 'tag-warn' : 'muted'}>Never</span>
                 ),
             },
             {
@@ -151,33 +159,35 @@ export default function Jobs() {
             ))}
           </select>
         </div>
-        <Pager meta={history.data} onPage={setPage} noun="runs" />
-        <DataTable
-          caption="Job history"
-          rows={history.data?.results || []}
-          onRowClick={(r) => setShown(r)}
-          empty="Nothing has run yet."
-          columns={[
-            { key: 'started', header: 'Started', render: (r) => dateTime(r.started_at) },
-            {
-              key: 'job',
-              header: 'Job',
-              render: (r) => (data || []).find((row) => row.key === r.job)?.label || r.job,
-            },
-            { key: 'for', header: 'For', render: (r) => dateOnly(r.as_of) },
-            {
-              key: 'status',
-              header: 'Outcome',
-              render: (r) => <span className={TONE[r.status]}>{r.status_label}</span>,
-            },
-            { key: 'by', header: 'By', render: (r) => r.triggered_by_name || 'Scheduler' },
-          ]}
-        />
+        <ErrorBanner error={history.error} onRetry={history.reload} />
+        {history.loading && !history.data ? <Loading what="Loading the history" /> : null}
+        {history.data ? (
+          <>
+            <DataTable
+              caption="Job history"
+              rows={history.data.results || []}
+              onRowClick={(r) => setShown(r)}
+              empty="Nothing has run yet."
+              columns={[
+                { key: 'started', header: 'Started', render: (r) => dateTime(r.started_at) },
+                { key: 'job', header: 'Job', render: (r) => jobLabel(r.job) },
+                { key: 'for', header: 'For', render: (r) => dateOnly(r.as_of) },
+                {
+                  key: 'status',
+                  header: 'Outcome',
+                  render: (r) => <span className={TONE[r.status]}>{r.status_label}</span>,
+                },
+                { key: 'by', header: 'By', render: (r) => r.triggered_by_name || 'Scheduler' },
+              ]}
+            />
+            <Pager meta={history.data} onPage={setPage} noun="runs" />
+          </>
+        ) : null}
       </div>
 
       {shown ? (
         <Modal
-          title={`${shown.job} for ${dateOnly(shown.as_of)}`}
+          title={`${jobLabel(shown.job)} for ${dateOnly(shown.as_of)}`}
           wide
           onClose={() => setShown(null)}
         >

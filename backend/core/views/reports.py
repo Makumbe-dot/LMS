@@ -11,7 +11,7 @@ from rest_framework.response import Response
 
 from ..audit import audit
 from ..exceptions import BusinessRuleError
-from ..models import SECRET_KINDS, AuditLog, Notification, NotificationStatus
+from ..models import SECRET_KINDS, AuditLog, Notification
 from ..permissions import CanCash, CanMessages, CanSupervise, IsAdmin
 from ..serializers import (
     NOTIFICATION_STATUS_CHOICES,

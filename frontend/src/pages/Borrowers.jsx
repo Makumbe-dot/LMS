@@ -36,14 +36,36 @@ export default function Borrowers() {
     setPage(1)
   }
 
+  // Twelve columns ran past a 1440px screen and hid the loans and the blacklist
+  // flag. The ID and phone now sit under the name, the branch shows only where
+  // there is more than one, and the document count is left to the borrower's page.
   const columns = [
     { key: 'no', header: 'No.', render: (r) => r.borrower_no },
-    { key: 'name', header: 'Name', render: (r) => `${r.first_name} ${r.last_name}` },
-    { key: 'nid', header: 'National ID', render: (r) => r.national_id },
-    { key: 'phone', header: 'Phone', render: (r) => r.phone },
-    { key: 'employer', header: 'Employer or business', render: (r) => r.employer || r.business_name || '-' },
-    { key: 'branch', header: 'Branch', render: (r) => r.branch_name || '-' },
-    { key: 'salary', header: 'Net salary', num: true, render: (r) => fmt(r.net_salary) },
+    {
+      key: 'name',
+      header: 'Borrower',
+      render: (r) => (
+        <>
+          <div>
+            {r.first_name} {r.last_name}
+          </div>
+          <small className="muted">
+            {r.national_id} · {r.phone}
+          </small>
+        </>
+      ),
+    },
+    {
+      key: 'employer',
+      header: 'Employer or business',
+      wrap: true,
+      render: (r) => r.employer || r.business_name || '-',
+    },
+    ...(activeBranches.length > 1
+      ? [{ key: 'branch', header: 'Branch', render: (r) => r.branch_name || '-' }]
+      : []),
+    // A salary for the employed, what the business leaves for everyone else.
+    { key: 'income', header: 'Net income', num: true, render: (r) => fmt(r.net_salary) },
     {
       key: 'kyc',
       header: 'KYC',
@@ -51,10 +73,9 @@ export default function Borrowers() {
         r.kyc_verified ? (
           <span className="tag-ok">Verified</span>
         ) : (
-          <span className="tag-danger">Pending</span>
+          <span className="tag-warn">Pending</span>
         ),
     },
-    { key: 'docs', header: 'Docs', num: true, render: (r) => r.documents?.length ?? 0 },
     { key: 'active', header: 'Active loans', num: true, render: (r) => r.active_loans },
     {
       key: 'outstanding',
@@ -112,7 +133,7 @@ export default function Borrowers() {
         <Loading what="Loading borrowers" />
       ) : (
         <>
-          <Pager meta={data} onPage={setPage} noun="borrowers" />
+          <Pager meta={data} onPage={setPage} noun="borrowers" counted />
           <DataTable
             caption="Borrower register"
             columns={columns}

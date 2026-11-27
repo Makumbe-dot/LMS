@@ -209,6 +209,31 @@ class ForeignCurrencyTests(ForeignBase):
         self.assertEqual(detail["currency"], "ZWG")
         self.assertEqual(detail["principal_outstanding"], "10000.00")
 
+    def test_provisioning_measures_a_foreign_exposure_in_the_base_currency(self):
+        loan = self.disbursed_loan(self.product, self.borrower, principal=10000, term=6)
+        report = self.admin.get("/api/reports/ecl?as_of=2026-03-02").json()
+        row = next(r for r in report["rows"] if r["loan_id"] == loan["id"])
+        owed = Loan.objects.get(pk=loan["id"]).total_outstanding
+        # (This report sends plain JSON numbers, hence str() before Decimal.)
+        # The ZWG balance at 0.04, beside a carrying amount that always was in USD;
+        # the raw ZWG figure used to be summed into the USD total.
+        self.assertEqual(Decimal(str(row["exposure"])), fx.to_base(owed, "0.04"))
+        self.assertEqual(Decimal(str(report["total_exposure"])), fx.to_base(owed, "0.04"))
+
+    def test_an_officers_total_disbursed_is_in_the_base_currency(self):
+        self.disbursed_loan(self.product, self.borrower, principal=10000, term=6)
+        rows = self.admin.get("/api/reports/officer-performance").json()
+        self.assertEqual(sum(Decimal(str(r["total_disbursed"])) for r in rows), Decimal("400.00"))
+
+    def test_a_top_up_must_be_in_the_currency_of_the_loan_it_settles(self):
+        usd_product = self.make_product(code="USD-SAL")
+        loan = self.disbursed_loan(usd_product, self.borrower, principal=1000, term=6)
+        response = self.officer.post(f"/api/loans/{loan['id']}/top-up-quote", {
+            "product_id": self.product["id"], "principal": 50000, "term_months": 6,
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("same currency", response.json()["detail"])
+
     def test_affordability_measures_a_foreign_instalment_against_a_base_salary(self):
         quote = self.officer.post("/api/loans/quote", {
             "product_id": self.product["id"], "principal": 10000, "term_months": 6,

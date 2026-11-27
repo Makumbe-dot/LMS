@@ -23,6 +23,20 @@ class GoLiveTests(LedgerBase):
         user.save()
         self.assertNotIn("viewer", self.item("demo_logins")["detail"])
 
+    def test_counts_read_as_words_not_brackets(self):
+        self.assertEqual(golive._count(1, "day"), "1 day")
+        self.assertEqual(golive._count(3, "day"), "3 days")
+        self.assertEqual(golive._count(1200, "demo borrower"), "1,200 demo borrowers")
+
+    def test_one_demo_borrower_is_counted_in_the_singular(self):
+        self.make_borrower(email="demo@example.com")
+        item = self.item("demo_data")
+        self.assertEqual(item["status"], golive.FAIL)
+        self.assertEqual(item["detail"], "1 demo borrower from the seed data is in this database.")
+        self.make_borrower(national_id="63-654321B63", email="demo2@example.com")
+        self.assertEqual(self.item("demo_data")["detail"],
+                         "2 demo borrowers from the seed data are in this database.")
+
     @override_settings(DEBUG=True)
     def test_development_mode_fails(self):
         self.assertEqual(self.item("debug")["status"], golive.FAIL)

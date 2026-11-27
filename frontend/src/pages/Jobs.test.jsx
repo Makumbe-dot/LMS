@@ -27,7 +27,7 @@ describe('the scheduled jobs page', () => {
       post: { '/api/jobs/penalties/run': { status: 'ok' } },
     })
     renderPage(<Jobs />)
-    expect(await screen.findByText(/1 job\(s\) need attention/)).toBeInTheDocument()
+    expect(await screen.findByText(/1 job needs attention/)).toBeInTheDocument()
     expect(screen.getByText(/scheduled task on the server/)).toBeInTheDocument()
     expect(screen.getByText('RuntimeError: boom')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Run now' }))

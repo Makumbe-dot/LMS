@@ -18,6 +18,11 @@ DEMO_LOGINS = {"admin": "admin123", "officer": "officer123", "officer2": "office
 SEED_ADDRESS = "12 Samora Machel Avenue, Harare"
 
 
+def _count(n: int, one: str, many: str | None = None) -> str:
+    """1, "borrower" -> "1 borrower"; 3 -> "3 borrowers". In place of "borrower(s)"."""
+    return f"{n:,} {one if n == 1 else (many or one + 's')}"
+
+
 def _check(key, area, label, status, detail, fix=""):
     return {"key": key, "area": area, "label": label, "status": status, "detail": detail,
             "fix": fix}
@@ -108,12 +113,15 @@ def checks(request=None) -> list[dict]:
 
     seeded = Borrower.objects.filter(email__endswith="@example.com").count()
     test_rows = Borrower.objects.filter(notes__icontains="Safe to delete").count()
+    found = [_count(seeded, "demo borrower") + " from the seed data"] if seeded else []
+    if test_rows:
+        found.append(_count(test_rows, "test borrower"))
     out.append(_check(
         "demo_data", "Your details", "No demo borrowers or loans",
-        FAIL if seeded or test_rows else PASS,
-        (f"{seeded} demo borrower(s) from the seed data"
-         + (f" and {test_rows} test borrower(s)" if test_rows else "") + " are in this database."
-         if seeded or test_rows else "No seed or test borrowers found."),
+        FAIL if found else PASS,
+        (" and ".join(found) + (" is" if seeded + test_rows == 1 else " are")
+         + " in this database."
+         if found else "No seed or test borrowers found."),
         "Go live on a new, empty database: set DB_NAME to it, run migrate, create your admin, "
         "then bring the real loan book in with System > Loan book migration."))
 
@@ -153,7 +161,9 @@ def checks(request=None) -> list[dict]:
         "jobs", "Operations", "The nightly batch is running",
         PASS if not attention else WARN,
         "Every scheduled job ran on time." if not attention
-        else f"{attention} scheduled job(s) failed or have not run on time.",
+        else (f"{_count(attention, 'scheduled job')} "
+              + ("failed or has not" if attention == 1 else "failed or have not")
+              + " run on time."),
         "System > Scheduled jobs; the Windows task 'LMS nightly batch' runs them at 22:00."))
 
     out.append(_check(
@@ -187,8 +197,9 @@ def _backup_status():
     when = timezone.datetime.strptime(newest.stem.split("-")[1], "%Y%m%d").date()
     age = (timezone.localdate() - when).days
     status = PASS if age <= 1 else (WARN if age <= 3 else FAIL)
-    return (status, f"The last good backup was on {when:%d %b %Y}"
-            + (" (today)." if age == 0 else f" ({age} day(s) ago)."),
+    return (status, f"The last good backup was on {when.day} {when:%b %Y}"
+            + (" (today)." if age == 0 else " (yesterday)." if age == 1
+               else f" ({_count(age, 'day')} ago)."),
             "Copy backups off this machine too: a backup on the same disk is lost with it.")
 
 

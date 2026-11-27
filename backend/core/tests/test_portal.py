@@ -74,6 +74,13 @@ class PortalTests(LoanFixtures):
         row.save()
         self.assertEqual(self.start().status_code, 400)
 
+    def test_anyone_may_ask_whether_the_portal_is_open(self):
+        self.assertEqual(APIClient().get("/api/portal/status").json(), {"open": True})
+        row = OrganisationSetting.load()
+        row.portal_enabled = False
+        row.save()
+        self.assertEqual(APIClient().get("/api/portal/status").json(), {"open": False})
+
     def test_five_wrong_codes_end_the_code(self):
         challenge = self.start().json()["challenge"]
         for _ in range(5):

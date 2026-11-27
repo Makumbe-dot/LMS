@@ -450,8 +450,8 @@ main.content {
   border-bottom: 1px solid var(--border);
   padding: 0 24px 0 20px; display: flex; align-items: center; gap: 14px;
 }
-.topbar-search { flex: 1 1 auto; display: flex; justify-content: center; min-width: 0; }
-.topbar-tools { display: flex; align-items: center; gap: 4px; flex: none; }
+.topbar-search { flex: 0 1 520px; display: flex; justify-content: center; min-width: 0; }
+.topbar-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: 1 0 0; }
 
 .icon-btn {
   display: inline-grid; place-items: center; width: 36px; height: 36px;
@@ -462,9 +462,14 @@ main.content {
 .menu-btn { display: none; }
 .drawer-backdrop { display: none; }
 
+/* The breadcrumb and the tools take equal shares either side of the search box,
+   which therefore stays put from page to page instead of moving with the length
+   of the page's name. */
 .crumbs {
-  display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: none; white-space: nowrap;
+  display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1 0 0; white-space: nowrap;
+  overflow: hidden;
 }
+.crumb-page { overflow: hidden; text-overflow: ellipsis; }
 .crumb-section { color: var(--muted); font-size: 13px; }
 .crumb-sep { color: var(--faint); }
 .crumb-page {
@@ -484,6 +489,11 @@ main.content {
   padding: 7px 32px; overflow-x: auto; scrollbar-width: none;
 }
 .subnav-inner::-webkit-scrollbar { display: none; }
+@media (max-width: 900px) {
+  .subnav-inner {
+    mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+  }
+}
 .subnav-title {
   display: inline-flex; align-items: center; gap: 7px; flex: none;
   margin-right: 8px; padding-right: 14px; border-right: 1px solid var(--border);
@@ -650,6 +660,9 @@ label.field.inline > span.label-text { color: var(--muted); font-size: 12.5px; }
 }
 .card > h3:first-child { margin-top: 0; }
 .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+/* In a toolbar the row's gap spaces the controls; a form label's bottom margin
+   would lift it above the inputs and buttons beside it. */
+.row > label.check, .row > label.field { margin-bottom: 0; }
 .row.between { justify-content: space-between; }
 .row.end { justify-content: flex-end; }
 .page-head {
@@ -660,6 +673,11 @@ label.field.inline > span.label-text { color: var(--muted); font-size: 12.5px; }
 .page-head p.muted { max-width: 88ch; font-size: 14px; margin-top: 6px !important; }
 
 .grid { display: grid; gap: 16px; }
+/* The grid's gap spaces its fields and cards; their own bottom margins on top of
+   it made a 30px gap inside a grid beside a 14px one outside it. */
+.grid:has(> label.field) { row-gap: 0; }
+.grid > .card { margin-bottom: 0; }
+.grid:has(> .card) { margin-bottom: 16px; }
 .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -693,7 +711,7 @@ label.field.inline > span.label-text { color: var(--muted); font-size: 12.5px; }
 .kpi.tone-slate  { --tone: #5f636b; --tone-soft: rgba(95, 99, 107, 0.13); }
 .kpi.tone-brand::before, .kpi.tone-ink::before, .kpi.tone-blue::before,
 .kpi.tone-green::before, .kpi.tone-amber::before, .kpi.tone-red::before,
-.kpi.tone-violet::before {
+.kpi.tone-violet::before, .kpi.tone-slate::before {
   content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--tone);
 }
 .kpi.tone-brand::before { background: var(--brand-gradient); }
@@ -960,8 +978,17 @@ input, select, textarea {
   background: var(--surface); color: var(--text);
   transition: border-color .12s, box-shadow .12s;
 }
+/* A select is as wide as its longest option unless told otherwise; on a phone a
+   long product description would push the form past the screen. */
+select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
 input[type='checkbox'], input[type='radio'], input[type='file'] { min-height: 0; }
-input[type='file'] { padding: 6px; }
+input[type='file'] { padding: 5px; color: var(--text-secondary); font-size: 13px; }
+input[type='file']::file-selector-button {
+  margin-right: 10px; padding: 5px 12px; border: 1px solid var(--border-strong);
+  border-radius: calc(var(--radius) - 2px); background: var(--surface-sunken); color: var(--text);
+  font: 500 13px/1.2 var(--font-sans); cursor: pointer;
+}
+input[type='file']::file-selector-button:hover { border-color: var(--faint); }
 input::placeholder, textarea::placeholder { color: var(--faint); }
 input:hover:not(:disabled), select:hover:not(:disabled), textarea:hover:not(:disabled) {
   border-color: var(--faint);
@@ -975,9 +1002,9 @@ input:disabled, select:disabled, textarea:disabled {
 button:focus-visible, a:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
-input[type='checkbox'] { accent-color: var(--accent-strong); width: 16px; height: 16px; }
+input[type='checkbox'] { accent-color: var(--accent-strong); width: 16px; height: 16px; flex: none; }
 label.check {
-  flex-direction: row; align-items: center; gap: 8px;
+  flex-direction: row; align-items: center; gap: 8px; line-height: 1.4;
   font-size: 14px; color: var(--text); margin-bottom: 10px; display: flex;
 }
 fieldset { border: 0; padding: 0; margin: 0 0 8px; }
@@ -1043,7 +1070,7 @@ label.check.right small { font-size: 12px; line-height: 1.4; }
 
 /* a spreadsheet card: the one being previewed carries the accent edge */
 .sheet-card { display: flex; flex-direction: column; }
-.sheet-card p { flex: 1; }
+.sheet-card p { flex: 1; margin-top: 0; }
 .sheet-card.selected { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .sheet-card.clickable { cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
 .sheet-card.clickable:hover { border-color: var(--accent); transform: translateY(-1px); box-shadow: var(--shadow-pop); }
@@ -1066,14 +1093,21 @@ label.check.right small { font-size: 12px; line-height: 1.4; }
 }
 /* inside a panel or a dialog it is already lifted; a second shadow is noise */
 .card .table-wrap, .modal-panel .table-wrap { box-shadow: none; border-radius: var(--radius); }
+.table-wrap + .card, .table-wrap + .table-wrap, .table-wrap + form.card { margin-top: 16px; }
+/* No tabular figures on the whole table, only on td.num: in Inter they widen
+   the hyphen too, and every date and loan number read "2026 - 11 - 04". */
 table {
   width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface);
-  font-size: 13.5px; font-variant-numeric: tabular-nums;
+  font-size: 13.5px;
 }
 th, td {
-  padding: 8px 12px; border-bottom: 1px solid var(--border);
+  padding: 8px 10px; border-bottom: 1px solid var(--border);
   text-align: left; white-space: nowrap;
 }
+/* Tight between columns, so a dozen of them fit a laptop screen; a little more
+   at the table's edges, so the first and last do not touch the border. */
+th:first-child, td:first-child { padding-left: 14px; }
+th:last-child, td:last-child { padding-right: 14px; }
 th {
   color: var(--muted); background: var(--surface-sunken);
   font: 600 11px/1.3 var(--font-head); text-transform: uppercase; letter-spacing: 0.06em;
@@ -1084,13 +1118,23 @@ td.wrap { white-space: normal; min-width: 220px; }
 tbody tr:last-child td { border-bottom: none; }
 tbody tr:hover td { background: var(--surface-hover); }
 tr.clickable { cursor: pointer; }
-td.empty { color: var(--muted); text-align: center; padding: 28px; }
+td.empty { color: var(--muted); text-align: center; padding: 28px; white-space: normal; }
+/* An empty table's message sits under the table, not in a cell: a block in the
+   scrolling wrapper is as wide as what is visible, so on a phone the message is
+   centred on the screen rather than on a table twice its width. */
+.table-empty {
+  position: sticky; left: 0; margin: 0; padding: 28px 16px; color: var(--muted); text-align: center;
+  font-size: 13.5px; line-height: 1.5;
+}
 td input, td select { min-height: 30px; padding: 4px 8px; }
 
 dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 0 18px; margin: 0; }
 dl.kv dt, dl.kv dd { padding: 7px 0; border-bottom: 1px solid var(--border); }
 dl.kv dt { color: var(--muted); font-size: 13px; }
-dl.kv dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* Proportional figures: these values are left-aligned, so tabular ones line
+   nothing up, and in Inter they widen the hyphen, so 2026-09-18 read as
+   "2026 - 09 - 18". Tabular figures stay where numbers stack in a column. */
+dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 dl.kv > div:first-child > dt, dl.kv > div:first-child > dd { padding-top: 0; }
 dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; padding-bottom: 0; }
 
@@ -1338,6 +1382,16 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
   background: var(--surface); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 16px;
   color: var(--text);
 }
+/* Something to set up or keep in mind, not a failure. */
+.banner.warn { border-left-color: var(--warn); }
+/* A note that stands on its own line: a quieter banner. Inline hints (beside a
+   field, under a button) stay small muted text. */
+div.hint, p.hint {
+  border: 1px solid var(--border); border-left: 3px solid var(--info);
+  background: var(--surface); border-radius: var(--radius); padding: 10px 14px; margin: 0 0 16px;
+  color: var(--text-secondary); font-size: 13.5px; line-height: 1.5;
+}
+span.hint { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 .loading { display: flex; align-items: center; gap: 10px; color: var(--muted); padding: 24px 0; }
 .loading::before {
   content: ''; flex: none; width: 16px; height: 16px; border-radius: 50%;
@@ -1368,6 +1422,7 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 .legend-chip b { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
 
 /* a one-line reading of a card, so the chart confirms rather than explains */
+.donut + .card-reading { margin-top: 12px; }
 .card-reading {
   margin: -4px 0 12px; padding: 8px 10px; border-radius: 8px;
   background: var(--surface-sunken); color: var(--text-secondary); font-size: 12.5px; line-height: 1.4;
@@ -1417,9 +1472,9 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 
 /* horizontal single-series bars (arrears ageing, the product mix) */
 .hbars { display: flex; flex-direction: column; gap: 11px; }
-.hbar-row { display: grid; grid-template-columns: 96px 1fr max-content; gap: 10px; align-items: center; }
+.hbar-row { display: grid; grid-template-columns: 96px 1fr var(--hbar-value-w, max-content); gap: 10px; align-items: center; }
 .hbar-label { display: flex; align-items: flex-start; gap: 7px; min-width: 0; font-size: 12px; color: var(--text-secondary); }
-.hbars.wide .hbar-row { grid-template-columns: minmax(0, 150px) 1fr max-content; }
+.hbars.wide .hbar-row { grid-template-columns: minmax(0, 150px) 1fr var(--hbar-value-w, max-content); }
 .hbar-dot { flex: none; width: 9px; height: 9px; margin-top: 4px; border-radius: 3px; }
 .hbar-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hbar-label small { display: block; color: var(--muted); font-size: 11px; margin-top: 1px; }
@@ -1494,7 +1549,7 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 /* ---------------------------------------------------------------- responsive */
 @media (max-width: 1240px) {
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash-grid { grid-template-columns: 1fr; }
+  .dash-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1100px) {
   .grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1504,7 +1559,7 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 }
 @media (max-width: 900px) {
   /* The sidebar becomes a drawer over the page, opened from the top bar. */
-  .app-shell { grid-template-columns: 1fr; }
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar {
     position: fixed; top: 0; bottom: 0; left: 0; z-index: 50; width: min(300px, 86vw);
     height: 100vh; transform: translateX(-104%);
@@ -1529,25 +1584,25 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
   .topbar { padding: 0 12px; gap: 8px; }
   .crumb-section, .crumb-sep { display: none; }
   main.content { padding: 16px; }
-  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: 1fr; }
+  .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
   .span-2 { grid-column: auto; }
   .hero-banner { align-items: stretch; }
   .hero-tools { justify-content: flex-start; }
-  .login-page { grid-template-columns: 1fr; }
+  .login-page { grid-template-columns: minmax(0, 1fr); }
   .login-panel { padding: 22px 24px 26px; gap: 18px; }
   .login-story h1 { font-size: 24px; }
   .login-lead, .login-points, .login-swoosh, .login-dots { display: none; }
 }
 @media (max-width: 560px) {
-  .stat-grid { grid-template-columns: 1fr; }
-  .dash-row { grid-template-columns: 1fr; }
+  .stat-grid { grid-template-columns: minmax(0, 1fr); }
+  .dash-row { grid-template-columns: minmax(0, 1fr); }
   .crumbs { display: none; }
-  .donut { grid-template-columns: 1fr; justify-items: center; }
+  .donut { grid-template-columns: minmax(0, 1fr); justify-items: center; }
 }
 
 @media print {
   .sidebar, .topbar, .subnav, .btn, .tabs, .drawer-backdrop { display: none !important; }
-  .app-shell { grid-template-columns: 1fr; }
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
   .main-column { background: #fff; }
   .card { break-inside: avoid; box-shadow: none; }
 }
@@ -1586,6 +1641,7 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 
 /* ---------------------------------------------------------------- communications */
 .comm-channel { display: flex; flex-direction: column; margin-bottom: 0; }
+.comm-channel .card-head { align-items: center; }
 .comm-title { display: flex; align-items: center; gap: 10px; margin: 0; }
 .comm-icon {
   display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
@@ -1617,7 +1673,7 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 .comm-kind.on { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-soft); }
 .comm-kind input { margin-top: 2px; }
 .comm-kind span { display: flex; flex-direction: column; gap: 3px; }
-.comm-kind strong { font-size: 13.5px; text-transform: capitalize; }
+.comm-kind strong { font-size: 13.5px; }
 .comm-kind small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .grid.cols-3 + .card, .grid.cols-3 + form.card { margin-top: 16px; }
 
@@ -1629,6 +1685,10 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
   padding: 12px 0; border-bottom: 1px solid var(--border);
 }
 .golive-item:last-child { border-bottom: none; padding-bottom: 0; }
+@media (max-width: 560px) {
+  .golive-item { grid-template-columns: 30px minmax(0, 1fr); }
+  .golive-item > .badge { grid-column: 2; justify-self: start; }
+}
 .golive-mark {
   display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
   background: var(--good-soft); color: var(--ok);

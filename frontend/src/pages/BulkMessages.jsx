@@ -6,7 +6,7 @@ import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Field, Loading, PageHeader } from '../components/ui.jsx'
 import { post } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { dateTime, today } from '../lib/format.js'
+import { dateTime, plural, today } from '../lib/format.js'
 import { useOrg } from '../lib/org.jsx'
 import { useApi } from '../lib/useApi.js'
 
@@ -80,8 +80,9 @@ export default function BulkMessages() {
   async function send(event) {
     event.preventDefault()
     const now = form.scheduled_for === today()
+    const reach = (preview?.total || 0) - (preview?.skipped || 0)
     const ok = window.confirm(
-      `${now ? 'Send' : 'Schedule'} this message to ${preview?.total - (preview?.skipped || 0)} borrower(s)${now ? ' now' : ` for ${form.scheduled_for}`}?`,
+      `${now ? 'Send' : 'Schedule'} this message to ${plural(reach, 'borrower')}${now ? ' now' : ` for ${form.scheduled_for}`}?`,
     )
     if (!ok) return
     setBusy(true)
@@ -93,7 +94,7 @@ export default function BulkMessages() {
         scheduled_for: form.scheduled_for,
       })
       toast(
-        `${made.queued} message(s) ${now ? 'on their way' : `scheduled for ${made.scheduled_for}`}` +
+        `${plural(made.queued, 'message')} ${now ? 'on their way' : `scheduled for ${made.scheduled_for}`}` +
           (made.skipped ? `; ${made.skipped} skipped (no address for that channel)` : ''),
       )
       list.reload()
@@ -119,7 +120,8 @@ export default function BulkMessages() {
         <div className="hint" role="status">
           <strong>Test mode is on. </strong>
           Every SMS and WhatsApp goes to <strong>{testTo}</strong> instead of the borrower
-          {gateway.data?.test_email ? `, and every email to ${gateway.data.test_email}` : ''}, marked with whom it was for.
+          {gateway.data?.test_email ? `, and every email to ${gateway.data.test_email}` : ''}, each
+          starting “TEST for” and the borrower it was meant for.
         </div>
       ) : null}
 
@@ -194,7 +196,7 @@ export default function BulkMessages() {
             ) : preview ? (
               <>
                 <p>
-                  <strong>{preview.total - preview.skipped}</strong> borrower(s) will get this
+                  <strong>{plural(preview.total - preview.skipped, 'borrower')}</strong> will get this
                   {preview.sms ? ` · ${preview.sms} by SMS` : ''}
                   {preview.whatsapp ? ` · ${preview.whatsapp} by WhatsApp` : ''}
                   {preview.email ? ` · ${preview.email} by email` : ''}
@@ -229,7 +231,7 @@ export default function BulkMessages() {
         <DataTable
           caption="Bulk messages"
           rows={list.data?.campaigns || []}
-          empty="No bulk messages yet."
+          empty="No bulk messages yet"
           columns={[
             { key: 'when', header: 'Created', render: (c) => dateTime(c.created_at) },
             { key: 'name', header: 'Name', render: (c) => <strong>{c.name}</strong> },

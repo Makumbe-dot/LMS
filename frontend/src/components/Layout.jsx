@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { get } from '../lib/api.js'
@@ -9,6 +9,7 @@ import { useTheme } from '../lib/theme.jsx'
 import { LogoMark } from '../brand/Brand.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import Icon from './Icons.jsx'
+import { Loading } from './ui.jsx'
 
 /* The shell: sidebar, top bar, and the tabs of the section you are in.
 
@@ -64,7 +65,7 @@ function shortDate(iso) {
 }
 
 /**
- * The counts beside sidebar rows: applications waiting, loans in arrears.
+ * The counts beside sidebar rows: loans awaiting approval, loans in arrears.
  *
  * Asked for when the page changes (approving a loan should move the number) but
  * not more than once in ten seconds, and once a minute while the tab is showing.
@@ -205,15 +206,21 @@ export default function Layout() {
   const entry =
     sections.flatMap((s) => s.entries).find((e) => e.key === current?.entry?.key) || null
   const tabs = entry && entry.pages.length > 1 ? entry.pages : null
+  // Above the page's name, the sidebar row it sits under ("Communications /
+  // Outbox"); the section caption only when that row would repeat the page's
+  // name ("Lending / Loans"). "Operations / Overview" named neither.
+  const crumbParent =
+    entry && entry.label !== current?.item.label ? entry.label : current?.section?.heading
 
   useEffect(() => store(RAIL_KEY, rail), [rail])
   // Changing page closes the phone drawer; nothing else should.
   useEffect(() => setDrawer(false), [pathname])
-  // A tab off the edge of a narrow screen is brought into view when it is the page.
+  // The current page's tab is centred in a strip that scrolls on a narrow screen,
+  // so the tabs either side of it show and the strip reads as scrollable.
   useEffect(() => {
     tabsRef.current
       ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
   }, [pathname])
 
   const badgeFor = (item) => {
@@ -334,9 +341,9 @@ export default function Layout() {
             <Icon name="menu" />
           </button>
           <nav className="crumbs" aria-label="You are here">
-            {current?.section ? (
+            {crumbParent ? (
               <>
-                <span className="crumb-section">{current.section.heading}</span>
+                <span className="crumb-section">{crumbParent}</span>
                 <span className="crumb-sep" aria-hidden="true">
                   /
                 </span>
@@ -387,7 +394,10 @@ export default function Layout() {
         ) : null}
 
         <main className="content" key={pathname}>
-          <Outlet />
+          {/* Pages load on first use; the shell stays put while one arrives. */}
+          <Suspense fallback={<Loading what="Opening the page" />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

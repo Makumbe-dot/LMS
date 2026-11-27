@@ -40,7 +40,6 @@ from django.utils import timezone
 from ..exceptions import BusinessRuleError
 from ..models import (
     ECLStage,
-    JournalEntry,
     Loan,
     LoanStatus,
     OrganisationSetting,

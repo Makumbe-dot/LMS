@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 
 from ..audit import audit
+from ..client import client_ip
 from ..exceptions import NotFound
 from ..models import ApplicationStatus, OnlineApplication
 from ..permissions import CanBorrowers, CanLoans
@@ -55,7 +56,7 @@ def public_apply(request):
     """A new client's application. Nothing about existing borrowers is revealed:
     the answer is the same whether or not the national ID is already known."""
     with transaction.atomic():
-        made = svc.submit_public(request.data or {}, request.META.get("REMOTE_ADDR", ""))
+        made = svc.submit_public(request.data or {}, client_ip(request) or "")
         audit(None, "online_application", "online_application", made.id,
               f"{made.full_name} {made.amount} {made.product.name}")
     return Response({"reference": f"APP-{made.id:06d}",

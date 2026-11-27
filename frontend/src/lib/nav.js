@@ -43,7 +43,11 @@ export const NAV = [
         label: 'Loans',
         icon: 'loans',
         // A count from /api/nav-summary shown beside the row: work that is waiting.
-        badge: { key: 'pending_applications', one: 'application waiting', many: 'applications waiting' },
+        badge: {
+          key: 'pending_applications',
+          one: 'loan awaiting approval',
+          many: 'loans awaiting approval',
+        },
         pages: [
           { to: '/loans', label: 'Loans', icon: 'loans' },
           { to: '/online-applications', label: 'Online applications', icon: 'inbox' },

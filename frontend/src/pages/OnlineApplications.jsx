@@ -4,11 +4,18 @@ import { useNavigate } from 'react-router-dom'
 import DataTable from '../components/DataTable.jsx'
 import { FormModal } from '../components/Modal.jsx'
 import { useToast } from '../components/Toast.jsx'
-import { Badge, ErrorBanner, Field, Loading, PageHeader } from '../components/ui.jsx'
+import { ErrorBanner, Field, Loading, PageHeader } from '../components/ui.jsx'
 import { post, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { INCOME_SOURCES, dateTime, fmt } from '../lib/format.js'
+import { INCOME_SOURCES, dateTime, fmt, termShort } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
+
+// The badge says what the Show filter says; the colours are the loan badges'.
+const STATUS = {
+  new: ['pending', 'Waiting'],
+  accepted: ['approved', 'Accepted'],
+  declined: ['rejected', 'Declined'],
+}
 
 /**
  * Loans asked for online: from the public Apply page (new clients) or the portal
@@ -24,6 +31,11 @@ export default function OnlineApplications() {
   const [declining, setDeclining] = useState(null)
   const [busy, setBusy] = useState(false)
   const { data, error, loading, reload } = useApi(`/api/online-applications${qs({ status })}`)
+  // A term counts instalments, so it reads in the product's own weeks, fortnights
+  // or months. Inactive products too: an application may outlive its product.
+  const products = useApi('/api/products?include_inactive=true')
+  const frequencyOf = (productId) =>
+    (products.data || []).find((p) => p.id === productId)?.repayment_frequency
   const mayAccept = can('borrowers') && can('loans')
 
   async function accept(row) {
@@ -95,7 +107,12 @@ export default function OnlineApplications() {
             { key: 'from', header: 'From', render: (r) => (r.source === 'portal' ? 'Portal' : 'Apply page') },
             { key: 'product', header: 'Loan', render: (r) => r.product_name },
             { key: 'amount', header: 'Amount', num: true, render: (r) => fmt(r.amount) },
-            { key: 'term', header: 'Months', num: true, render: (r) => r.term_months },
+            {
+              key: 'term',
+              header: 'Term',
+              num: true,
+              render: (r) => termShort(r.term_months, frequencyOf(r.product_id)),
+            },
             {
               key: 'salary',
               header: 'Net income',
@@ -113,12 +130,15 @@ export default function OnlineApplications() {
             {
               key: 'status',
               header: 'Status',
-              render: (r) => (
-                <>
-                  <Badge value={r.status === 'new' ? 'pending' : r.status === 'accepted' ? 'approved' : 'rejected'} />
-                  {r.outcome ? <div className="muted" style={{ fontSize: 12 }}>{r.outcome}</div> : null}
-                </>
-              ),
+              render: (r) => {
+                const [tone, label] = STATUS[r.status] || ['pending', r.status]
+                return (
+                  <>
+                    <span className={`badge ${tone}`}>{label}</span>
+                    {r.outcome ? <div className="muted" style={{ fontSize: 12 }}>{r.outcome}</div> : null}
+                  </>
+                )
+              },
             },
             {
               key: 'act',

@@ -5,7 +5,7 @@ import DataTable from '../components/DataTable.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, ExportButtons, Loading, PageHeader, Pager } from '../components/ui.jsx'
 import { downloadFile, qs } from '../lib/api.js'
-import { fmt, humanise } from '../lib/format.js'
+import { fmt, humanise, plural } from '../lib/format.js'
 import { useOrg } from '../lib/org.jsx'
 import { useApi } from '../lib/useApi.js'
 
@@ -202,7 +202,7 @@ export default function Spreadsheets() {
               {preview.data
                 ? search
                   ? `${preview.data.count} of ${preview.data.total_rows} rows match “${search}”`
-                  : `${preview.data.count} row${preview.data.count === 1 ? '' : 's'}`
+                  : plural(preview.data.count, 'row')
                 : ' '}
               {rows.length ? ` · click a row to open the ${opens}` : ''}
             </p>
@@ -211,7 +211,8 @@ export default function Spreadsheets() {
             <input
               type="search"
               className="sheet-search"
-              placeholder="Search names, numbers, phones…"
+              placeholder="Search this sheet"
+              title="Search names, numbers and phone numbers"
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               aria-label={`Search the ${sheet.title.toLowerCase()}`}
@@ -237,7 +238,7 @@ export default function Spreadsheets() {
             />
           </div>
         )}
-        <Pager meta={preview.data} onPage={setPage} noun="rows" />
+        <Pager meta={preview.data} onPage={setPage} noun="rows" counted />
       </div>
     </>
   )

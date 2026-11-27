@@ -11,6 +11,7 @@ from rest_framework.renderers import StaticHTMLRenderer
 from rest_framework.response import Response
 
 from ..audit import audit
+from ..client import client_ip
 from ..documents import logo_data_uri
 from ..exceptions import NotFound
 from ..models import (
@@ -424,7 +425,7 @@ def signature_verify(request, loan_id: int):
     """The borrower, at the counter, enters the code they were sent."""
     loan = get_loan_or_404(loan_id)
     signatures.verify(loan, request.data.get("code"), channel="counter",
-                      witnessed_by=request.user, ip=request.META.get("REMOTE_ADDR"),
+                      witnessed_by=request.user, ip=client_ip(request),
                       user_agent=request.headers.get("User-Agent"))
     return Response(signatures.state(loan))
 

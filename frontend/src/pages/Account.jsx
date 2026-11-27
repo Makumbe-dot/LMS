@@ -18,7 +18,6 @@ const grouped = (secret) => secret.replace(/(.{4})/g, '$1 ').trim()
  */
 function TwoFactorCard() {
   const { user, updateUser } = useAuth()
-  const catalogue = useApi('/api/users/rights').data
   const { toast, toastError } = useToast()
   const [setup, setSetup] = useState(null) // { secret, otpauth_uri }
   const [qr, setQr] = useState('')
@@ -60,7 +59,10 @@ function TwoFactorCard() {
         }}
       >
         <h3>
-          Two-factor sign-in <span className="tag-ok">On</span>
+          Two-factor sign-in{' '}
+          <span className="badge active" style={{ marginLeft: 6, verticalAlign: 'middle' }}>
+            On
+          </span>
         </h3>
         <p className="muted" style={{ marginTop: 0 }}>
           Signing in takes your password and a code from your authenticator app. Turning it off
@@ -94,7 +96,10 @@ function TwoFactorCard() {
   return (
     <div className="card">
       <h3>
-        Two-factor sign-in <span className="tag-warn">Off</span>
+        Two-factor sign-in{' '}
+        <span className="badge pending" style={{ marginLeft: 6, verticalAlign: 'middle' }}>
+          Off
+        </span>
       </h3>
       {!setup ? (
         <>
@@ -163,6 +168,8 @@ export default function Account() {
   const { user, signOutEverywhere } = useAuth()
   const { orgName, settings } = useOrg()
   const { toast, toastError } = useToast()
+  // The names of the rights, so the profile can say what this user holds.
+  const catalogue = useApi('/api/users/rights').data
   const [form, setForm] = useState({ current_password: '', new_password: '', confirm: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -191,8 +198,8 @@ export default function Account() {
       toast(result.detail)
       setForm({ current_password: '', new_password: '', confirm: '' })
     } catch (err) {
+      // Said once, beside the form, rather than again in a toast.
       setError(err.message)
-      toastError(err)
     } finally {
       setBusy(false)
     }
@@ -202,7 +209,7 @@ export default function Account() {
     <>
       <PageHeader title="My account" />
 
-      <div className="grid cols-2" style={{ alignItems: 'start' }}>
+      <div className="grid cols-2">
         <div className="card">
           <h3>Profile</h3>
           <KeyValues

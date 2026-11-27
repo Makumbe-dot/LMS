@@ -54,6 +54,7 @@ describe('the borrower portal', () => {
     sessionStorage.clear()
     localStorage.setItem('lms_token', 'a-staff-token')
     fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      if (url.endsWith('/api/portal/status')) return json({ open: true })
       if (url.endsWith('/api/portal/login'))
         return json({ challenge: 'ch-1', detail: 'If those details match, a code is on its way.' })
       if (url.endsWith('/api/portal/login/verify')) return json({ token: 'portal-tok' })
@@ -83,5 +84,14 @@ describe('the borrower portal', () => {
     const meCall = fetchSpy.mock.calls.find(([url]) => url === '/api/portal/me')
     // The portal's own token, never the staff one sitting in localStorage.
     expect(meCall[1].headers.Authorization).toBe('Portal portal-tok')
+  })
+
+  it('says the portal is closed before anyone types their details', async () => {
+    fetchSpy.mockImplementation((url) =>
+      url.endsWith('/api/portal/status') ? json({ open: false }) : json({}, 404),
+    )
+    mount()
+    expect(await screen.findByRole('heading', { name: 'The portal is closed' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('National ID')).toBeNull()
   })
 })

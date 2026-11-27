@@ -4,7 +4,6 @@ Money is rendered as a decimal string so cents survive JSON. Read serializers
 add the derived values the UI needs (borrower name on a loan, arrears, the
 totals on an instalment) rather than making the client recompute them.
 """
-from datetime import date
 from decimal import Decimal
 
 from django.contrib.auth.password_validation import validate_password
@@ -59,13 +58,11 @@ from .models import (
     ProvisionRunLine,
     RevaluationLine,
     RevaluationRun,
-    ProvisionRunStatus,
     RateMethod,
     Right,
     Role,
     SavingsAccount,
     SavingsProduct,
-    SavingsStatus,
     SavingsTransaction,
     StatementLine,
     TillSession,

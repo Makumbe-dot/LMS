@@ -24,7 +24,7 @@ describe('the collections work queue', () => {
     stubApi({ get: { '/api/collections/queue': [ROW] } })
     renderPage(<CollectionsWork />, { user: TELLER })
     expect(await screen.findByText('LN-000004')).toBeInTheDocument()
-    expect(screen.getByText(/150.00 by 2026-04-17 · pending/)).toBeInTheDocument()
+    expect(screen.getByText(/150.00 by 2026-04-17 · Pending/)).toBeInTheDocument()
     expect(screen.getByText(/1 with a follow-up due/)).toBeInTheDocument()
     // A teller works loans but does not hand them out.
     expect(screen.queryByRole('checkbox', { name: /select ln-000004/i })).toBeNull()

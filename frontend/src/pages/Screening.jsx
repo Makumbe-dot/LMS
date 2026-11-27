@@ -7,10 +7,14 @@ import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Field, Loading, PageHeader } from '../components/ui.jsx'
 import { post, postForm, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { dateTime } from '../lib/format.js'
+import { dateTime, plural } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 const STATUS_LABEL = { open: 'To review', cleared: 'Not the same person', confirmed: 'Confirmed match' }
+
+/** "Screened 40 borrowers: 1 new possible match." */
+const screened = (result) =>
+  `Screened ${plural(result.borrowers, 'borrower')}: ${plural(result.new_hits, 'new possible match', 'new possible matches')}.`
 
 /**
  * Sanctions and watch-list screening. Borrowers are checked against the loaded
@@ -36,7 +40,7 @@ export default function Screening() {
     try {
       const result = await postForm('/api/screening/lists', form)
       toast(
-        `Loaded ${result.loaded} names (${result.lists.join(', ')}). Screened ${result.borrowers} borrowers: ${result.new_hits} new possible match(es).`,
+        `Loaded ${plural(result.loaded, 'name')} (${result.lists.join(', ')}). ${screened(result)}`,
       )
       element.reset()
       lists.reload()
@@ -52,7 +56,7 @@ export default function Screening() {
     setBusy(true)
     try {
       const result = await post('/api/screening/run')
-      toast(`Screened ${result.borrowers} borrowers: ${result.new_hits} new possible match(es).`)
+      toast(screened(result))
       hits.reload()
     } catch (err) {
       toastError(err)
@@ -76,17 +80,23 @@ export default function Screening() {
           <option value="">All</option>
         </select>
         {isAdmin ? (
-          <button type="button" className="btn" onClick={screenAgain} disabled={busy || !loaded.length}>
+          <button
+            type="button"
+            className="btn"
+            onClick={screenAgain}
+            disabled={busy || !loaded.length}
+            title={loaded.length ? undefined : 'Load a list first: there is nothing to screen against yet'}
+          >
             Screen everyone again
           </button>
         ) : null}
       </PageHeader>
 
       {lists.data && !loaded.length ? (
-        <div className="banner" role="status">
+        <div className="banner warn" role="status">
           <strong>No lists loaded, so nobody is being screened. </strong>
           Load the UN Security Council consolidated list (its XML file, from the UN's website) and any local
-          list below.
+          list below. Until one is loaded there is nothing to screen against.
         </div>
       ) : null}
 
@@ -172,7 +182,7 @@ export default function Screening() {
           <ul className="screen-lists">
             {loaded.map((l) => (
               <li key={l.source}>
-                <strong>{l.source}</strong> · {l.names} names · loaded {dateTime(l.loaded_at)}
+                <strong>{l.source}</strong> · {plural(l.names, 'name')} · loaded {dateTime(l.loaded_at)}
               </li>
             ))}
           </ul>
@@ -180,16 +190,24 @@ export default function Screening() {
           <p className="muted">None loaded yet.</p>
         )}
         {isAdmin ? (
-          <form onSubmit={upload} className="grid cols-3" style={{ alignItems: 'end' }}>
-            <Field label="File" name="file" type="file" accept=".xml,.csv" required
-                   hint="The UN consolidated list (XML), or a CSV with a 'name' column and optional aliases (split by ;), date_of_birth, id_number, reference" />
-            <Field label="List name (for a CSV)" name="source" placeholder="e.g. Local PEP list"
-                   hint="Loading a list again replaces that list's names and re-screens everyone" />
-            <div>
-              <button type="submit" className="btn primary" disabled={busy}>
-                {busy ? 'Loading…' : 'Load list and screen'}
-              </button>
+          <form onSubmit={upload}>
+            {/* Only the controls share the row, so file, name and button line up:
+                hints of different lengths under each would set them at different
+                heights. The button's bottom margin matches a field's. */}
+            <div className="grid cols-3" style={{ alignItems: 'end' }}>
+              <Field label="File" name="file" type="file" accept=".xml,.csv" required />
+              <Field label="List name (for a CSV)" name="source" placeholder="e.g. Local PEP list" />
+              <div style={{ marginBottom: 14 }}>
+                <button type="submit" className="btn primary" disabled={busy}>
+                  {busy ? 'Loading…' : 'Load list and screen'}
+                </button>
+              </div>
             </div>
+            <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+              The UN consolidated list (XML), or a CSV with a &lsquo;name&rsquo; column and optional
+              aliases (split by ;), date_of_birth, id_number and reference. Loading a list again
+              replaces that list&rsquo;s names and re-screens everyone.
+            </p>
           </form>
         ) : null}
       </div>

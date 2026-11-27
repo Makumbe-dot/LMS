@@ -11,7 +11,6 @@ from ..models import (
     Borrower,
     SavingsAccount,
     SavingsProduct,
-    SavingsStatus,
     SavingsTransaction,
 )
 from ..permissions import CanAccounting, CanCash, CanSetup

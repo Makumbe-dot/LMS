@@ -6,15 +6,8 @@ import Scorecard from '../components/Scorecard.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { Check, ErrorBanner, Field, KeyValues, Loading, PageHeader } from '../components/ui.jsx'
 import { post } from '../lib/api.js'
-import {
-  fmt,
-  frequencyLabel,
-  getCurrency,
-  money,
-  pct,
-  rateMethodLabel,
-  termUnit,
-} from '../lib/format.js'
+import { fmt, frequencyLabel, money, pct, rateMethodLabel, termUnit } from '../lib/format.js'
+import { amountRange, productCurrency, productSummary, termRange } from '../lib/products.js'
 import { useApi } from '../lib/useApi.js'
 
 export default function LoanNew() {
@@ -48,6 +41,8 @@ export default function LoanNew() {
   }, [products.data, form.product_id])
 
   const product = products.data?.find((p) => String(p.id) === String(form.product_id))
+  // The amount is entered in the product's currency: a ZWG product lends ZWG.
+  const currency = productCurrency(product)
   const borrower = borrowers.data?.find((b) => String(b.id) === String(form.borrower_id))
   const heldGuarantors = borrower?.guarantors || []
   const chosen = guarantorIds ?? heldGuarantors.map((g) => g.id)
@@ -140,9 +135,7 @@ export default function LoanNew() {
           >
             {(products.data || []).map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} - {p.interest_rate_pct}%/month {p.rate_method === 'flat' ? 'flat' : ''},{' '}
-                {fmt(p.min_amount)} to {fmt(p.max_amount)}, {p.min_term_months}-
-                {p.max_term_months} {termUnit(p.repayment_frequency)}
+                {productSummary(p)}
               </option>
             ))}
           </Field>
@@ -158,7 +151,7 @@ export default function LoanNew() {
 
           <div className="grid cols-2">
             <Field
-              label={`Principal (${getCurrency()})`}
+              label={`Principal (${currency})`}
               type="number"
               step="0.01"
               min={product?.min_amount || 1}
@@ -166,7 +159,7 @@ export default function LoanNew() {
               required
               value={form.principal}
               onChange={set('principal')}
-              hint={product ? `${fmt(product.min_amount)} to ${fmt(product.max_amount)}` : undefined}
+              hint={product ? amountRange(product) : undefined}
             />
             <Field
               label={`Term (${termUnit(product?.repayment_frequency)})`}
@@ -176,11 +169,7 @@ export default function LoanNew() {
               required
               value={form.term_months}
               onChange={set('term_months')}
-              hint={
-                product
-                  ? `${product.min_term_months} to ${product.max_term_months} ${termUnit(product.repayment_frequency)}`
-                  : undefined
-              }
+              hint={product ? termRange(product) : undefined}
             />
           </div>
 
@@ -275,7 +264,9 @@ export default function LoanNew() {
                 </>
               ) : null}
 
-              <h3 style={{ marginTop: 20 }}>Indicative schedule</h3>
+              <h3 style={{ marginTop: 20 }}>
+                Indicative schedule{quote.currency ? ` (${quote.currency})` : ''}
+              </h3>
               <DataTable
                 caption="Indicative repayment schedule"
                 rows={quote.schedule}
@@ -302,8 +293,10 @@ export default function LoanNew() {
                     render: (r) => fmt(r.instalment),
                   },
                   {
+                    // The principal left once this instalment is paid, as on the
+                    // loan page; not what is still due on the instalment.
                     key: 'balance',
-                    header: 'Balance',
+                    header: 'Principal after',
                     num: true,
                     render: (r) => fmt(r.closing_balance),
                   },

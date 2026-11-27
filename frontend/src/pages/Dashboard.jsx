@@ -12,7 +12,7 @@ import TrendLine from '../components/TrendLine.jsx'
 import { ErrorBanner, Kpi } from '../components/ui.jsx'
 import { post, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { getCurrency, humanise, money, num, pct, today } from '../lib/format.js'
+import { getCurrency, humanise, money, num, pct, plural, today } from '../lib/format.js'
 import { useOrg } from '../lib/org.jsx'
 import { useApi } from '../lib/useApi.js'
 
@@ -66,8 +66,6 @@ const ACTIVITY = {
   write_off: { icon: 'ban', tone: 'red' },
   reversal: { icon: 'history', tone: 'slate' },
 }
-
-const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1)
 
 const count = (n) => Number(n ?? 0).toLocaleString('en-GB')
 
@@ -140,11 +138,22 @@ export default function Dashboard() {
   }, [data])
 
   async function runPenalties() {
+    // One click charges the whole book, so say so first. The run is safe to
+    // repeat (each instalment remembers the day it was last charged to), and the
+    // message says that too, so nobody hesitates over a second press.
+    const sure = window.confirm(
+      'Charge late-payment penalties on every overdue loan, up to today?\n\n' +
+        "Each penalty is posted to the borrower's loan. Days already charged are not " +
+        'charged again, so running this twice today adds nothing.',
+    )
+    if (!sure) return
     setRunning(true)
     try {
       const result = await post('/api/reports/run-penalties')
       toast(
-        `Penalties accrued on ${result.loans_penalised} loans: ${money(result.total_penalties)}`,
+        result.loans_penalised
+          ? `Penalties accrued on ${plural(result.loans_penalised, 'loan')}: ${money(result.total_penalties)}`
+          : 'No loan was due a penalty',
       )
       reload()
     } catch (err) {
@@ -171,7 +180,7 @@ export default function Dashboard() {
       label: BUCKET_LABEL[key] || key,
       value,
       color: `var(--sev-${Math.min(index, 5)})`,
-      note: `${loans} loan${loans === 1 ? '' : 's'}`,
+      note: plural(loans, 'loan'),
       share: share(value, data.principal_outstanding),
     }
   })
@@ -180,7 +189,7 @@ export default function Dashboard() {
     .reduce((sum, [, value]) => sum + (num(value) ?? 0), 0)
   const products = data.product_mix.map((p, index) => ({
     label: p.product,
-    note: `${p.loans} loan${p.loans === 1 ? '' : 's'}`,
+    note: plural(p.loans, 'loan'),
     value: p.principal,
     share: share(p.principal, data.principal_outstanding),
     color: index < 4 ? `var(--cat-${index + 1})` : 'var(--faint)',
@@ -240,14 +249,15 @@ export default function Dashboard() {
             {firstName ? `, ${firstName}` : ''}
           </h2>
           <p className="hero-sub">
-            {data.active_loans} active loans worth {money(data.portfolio_outstanding)} across{' '}
-            {data.borrowers} borrowers
+            {plural(data.active_loans, 'active loan')} worth {money(data.portfolio_outstanding)}{' '}
+            across {plural(data.borrowers, 'borrower')}
+            {/* Loans captured and not yet decided, not the Apply page's online
+                applications, which have a queue of their own. */}
             {data.pending_applications ? (
               <>
                 {' · '}
                 <Link to="/loans?status=pending">
-                  {data.pending_applications} application
-                  {data.pending_applications === 1 ? '' : 's'} waiting
+                  {plural(data.pending_applications, 'loan')} awaiting approval
                 </Link>
               </>
             ) : null}
@@ -308,7 +318,7 @@ export default function Dashboard() {
           label="Portfolio outstanding"
           value={<CountUp value={data.portfolio_outstanding} format={money} />}
           sub={`Principal ${money(data.principal_outstanding)}`}
-          foot={`${count(data.active_loans)} active loan${data.active_loans === 1 ? '' : 's'}`}
+          foot={plural(data.active_loans, 'active loan')}
         />
         <Kpi
           icon="alert"
@@ -316,7 +326,7 @@ export default function Dashboard() {
           label="PAR > 30 days"
           value={<CountUp value={data.par_30_pct} format={pct} />}
           sub={`${money(data.par_30_amount)} at risk`}
-          foot={`${count(data.par_30_loans)} loan${data.par_30_loans === 1 ? '' : 's'} · target under 5%`}
+          foot={`${plural(data.par_30_loans, 'loan')} · target under 5%`}
           to="/arrears"
         />
         <Kpi
@@ -339,7 +349,7 @@ export default function Dashboard() {
           tone={Number(data.arrears_total) > 0 ? 'amber' : 'green'}
           label="Overdue now"
           value={<CountUp value={data.arrears_total} format={money} />}
-          sub={`${count(data.loans_in_arrears)} loan${data.loans_in_arrears === 1 ? '' : 's'} behind on payments`}
+          sub={`${plural(data.loans_in_arrears, 'loan')} behind on payments`}
           foot="instalments past their due date"
           to="/arrears"
         />
@@ -377,7 +387,7 @@ export default function Dashboard() {
           value={<CountUp value={soon.amount} format={money} />}
           sub={
             soon.instalments
-              ? `${count(soon.instalments)} instalment${soon.instalments === 1 ? '' : 's'} on ${count(soon.loans)} loan${soon.loans === 1 ? '' : 's'}`
+              ? `${plural(soon.instalments, 'instalment')} on ${plural(soon.loans, 'loan')}`
               : 'nothing falls due this week'
           }
           foot="still unpaid"
@@ -388,12 +398,12 @@ export default function Dashboard() {
           tone="slate"
           label="Borrowers"
           value={<CountUp value={data.borrowers} format={(n) => count(Math.round(n))} />}
-          sub={`${data.pending_applications} pending application${
-            data.pending_applications === 1 ? '' : 's'
-          }`}
-          foot={`${count(data.status_counts.written_off ?? 0)} written off · ${count(
-            data.status_counts.closed ?? 0,
-          )} settled in full`}
+          sub={`${plural(data.pending_applications, 'loan')} awaiting approval`}
+          /* These count loans, not borrowers (one borrower may have settled one
+             loan and be running another), so the noun is on the figure. */
+          foot={`${plural(data.status_counts.closed ?? 0, 'loan')} settled · ${count(
+            data.status_counts.written_off ?? 0,
+          )} written off`}
           to="/borrowers"
         />
       </div>
@@ -403,7 +413,7 @@ export default function Dashboard() {
           <div className="card chart-card">
             <GroupedBars
               title="Disbursements and collections"
-              subtitle={`Last 12 months, ${getCurrency()}. Hover a month for the exact figures.`}
+              subtitle={`Last 12 months, ${getCurrency()}. Tap or hover a month for the exact figures.`}
               data={data.monthly_series}
             />
           </div>
@@ -415,6 +425,82 @@ export default function Dashboard() {
               target={RATE_TARGET}
               partialLast
             />
+          </div>
+          {/* The two lists sit two-up under the charts, inside the wide column. The
+              charts are shorter than the three cards beside them, so this keeps
+              the columns level, and the lists' edges stay on the 2:1 grid. */}
+          <div className="dash-row" style={{ marginTop: 0 }}>
+            <div className="card">
+              <div className="card-head">
+                <h3>Most overdue</h3>
+                <Link to="/arrears" className="card-link">
+                  Portfolio at risk
+                  <Icon name="chevron" size={14} />
+                </Link>
+              </div>
+              <p className="chart-sub">Active loans longest in arrears.</p>
+              {data.watchlist.length ? (
+                <ul className="dash-list">
+                  {data.watchlist.map((row) => (
+                    <li key={row.loan_id}>
+                      <Link to={`/loans/${row.loan_id}`} className="dash-list-main">
+                        <span className="dash-list-title">{row.borrower}</span>
+                        <span className="dash-list-sub">{row.loan_no}</span>
+                      </Link>
+                      <span className="dash-list-end">
+                        <span className="dash-list-amount">
+                          {money(row.arrears_amount, row.currency || undefined)}
+                        </span>
+                        <span className={`days-chip ${row.days_in_arrears > 90 ? 'bad' : 'warn'}`}>
+                          {plural(row.days_in_arrears, 'day')}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="dash-empty">
+                  <Icon name="check" size={16} /> No active loan is in arrears.
+                </p>
+              )}
+            </div>
+
+            <div className="card">
+              <div className="card-head">
+                <h3>Recent activity</h3>
+                <Link to="/transactions" className="card-link">
+                  Transactions
+                  <Icon name="chevron" size={14} />
+                </Link>
+              </div>
+              <p className="chart-sub">The latest money movements on the book.</p>
+              {data.recent_activity.length ? (
+                <ul className="dash-list activity">
+                  {data.recent_activity.map((t) => {
+                    const kind = ACTIVITY[t.type] || { icon: 'list', tone: 'slate' }
+                    return (
+                      <li key={t.id} className={t.reversed ? 'reversed' : ''}>
+                        <span className={`activity-icon tone-${kind.tone}`} aria-hidden="true">
+                          <Icon name={kind.icon} size={15} />
+                        </span>
+                        <Link to={`/loans/${t.loan_id}`} className="dash-list-main">
+                          <span className="dash-list-title">
+                            {humanise(t.type)} · {t.borrower}
+                          </span>
+                          <span className="dash-list-sub">
+                            {t.loan_no} · {shortDate(t.date)}
+                            {t.reversed ? ' · reversed' : ''}
+                          </span>
+                        </Link>
+                        <span className="dash-list-amount">{money(t.amount, t.currency || undefined)}</span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <p className="dash-empty">Nothing posted yet.</p>
+              )}
+            </div>
           </div>
         </div>
         <div className="dash-side">
@@ -454,11 +540,6 @@ export default function Dashboard() {
               centreLabel="loans"
               aria-label="Loans by status"
             />
-            <p className="card-reading">
-              <strong>{count(data.active_loans)}</strong> running ·{' '}
-              <strong>{count(data.pending_applications)}</strong> awaiting a decision ·{' '}
-              <strong>{count(data.status_counts.closed ?? 0)}</strong> settled in full
-            </p>
           </div>
           <div className="card">
             <div className="card-head">
@@ -473,7 +554,7 @@ export default function Dashboard() {
               <>
                 <p className="card-reading">
                   <strong>{topProduct.product}</strong> is {share(topProduct.principal, data.principal_outstanding)}{' '}
-                  of the book across {count(products.length)} product{products.length === 1 ? '' : 's'}.
+                  of the book across {plural(products.length, 'product')}.
                 </p>
                 <HBars wide rows={products} overview />
               </>
@@ -481,80 +562,6 @@ export default function Dashboard() {
               <p className="dash-empty">No active loans yet.</p>
             )}
           </div>
-        </div>
-      </div>
-
-      <div className="dash-row">
-        <div className="card">
-          <div className="card-head">
-            <h3>Most overdue</h3>
-            <Link to="/arrears" className="card-link">
-              Portfolio at risk
-              <Icon name="chevron" size={14} />
-            </Link>
-          </div>
-          <p className="chart-sub">Active loans longest in arrears.</p>
-          {data.watchlist.length ? (
-            <ul className="dash-list">
-              {data.watchlist.map((row) => (
-                <li key={row.loan_id}>
-                  <Link to={`/loans/${row.loan_id}`} className="dash-list-main">
-                    <span className="dash-list-title">{row.borrower}</span>
-                    <span className="dash-list-sub">{row.loan_no}</span>
-                  </Link>
-                  <span className="dash-list-end">
-                    <span className="dash-list-amount">
-                      {money(row.arrears_amount, row.currency || undefined)}
-                    </span>
-                    <span className={`days-chip ${row.days_in_arrears > 90 ? 'bad' : 'warn'}`}>
-                      {row.days_in_arrears} days
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="dash-empty">
-              <Icon name="check" size={16} /> No active loan is in arrears.
-            </p>
-          )}
-        </div>
-
-        <div className="card">
-          <div className="card-head">
-            <h3>Recent activity</h3>
-            <Link to="/transactions" className="card-link">
-              Transactions
-              <Icon name="chevron" size={14} />
-            </Link>
-          </div>
-          <p className="chart-sub">The latest money movements on the book.</p>
-          {data.recent_activity.length ? (
-            <ul className="dash-list activity">
-              {data.recent_activity.map((t) => {
-                const kind = ACTIVITY[t.type] || { icon: 'list', tone: 'slate' }
-                return (
-                  <li key={t.id} className={t.reversed ? 'reversed' : ''}>
-                    <span className={`activity-icon tone-${kind.tone}`} aria-hidden="true">
-                      <Icon name={kind.icon} size={15} />
-                    </span>
-                    <Link to={`/loans/${t.loan_id}`} className="dash-list-main">
-                      <span className="dash-list-title">
-                        {sentence(humanise(t.type))} · {t.borrower}
-                      </span>
-                      <span className="dash-list-sub">
-                        {t.loan_no} · {shortDate(t.date)}
-                        {t.reversed ? ' · reversed' : ''}
-                      </span>
-                    </Link>
-                    <span className="dash-list-amount">{money(t.amount, t.currency || undefined)}</span>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : (
-            <p className="dash-empty">Nothing posted yet.</p>
-          )}
         </div>
       </div>
       </div>

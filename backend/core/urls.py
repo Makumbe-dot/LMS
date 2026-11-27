@@ -242,6 +242,7 @@ urlpatterns = [
     re_path(r"^payroll/runs/?$", payroll.runs),
     re_path(r"^payroll/runs/(?P<run_id>\d+)/?$", payroll.run_detail),
     re_path(r"^payroll/runs/(?P<run_id>\d+)/post/?$", payroll.post_run),
+    re_path(r"^portal/status/?$", portal.status_view),
     re_path(r"^portal/login/?$", portal.login),
     re_path(r"^portal/login/verify/?$", portal.login_verify),
     re_path(r"^portal/logout/?$", portal.logout),

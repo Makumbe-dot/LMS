@@ -7,7 +7,7 @@ import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Field, Loading, PageHeader, Pager } from '../components/ui.jsx'
 import { post, postForm, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { dateOnly, dateTime, fmt } from '../lib/format.js'
+import { dateOnly, dateTime, fmt, plural } from '../lib/format.js'
 import { useApi, useDebounced } from '../lib/useApi.js'
 
 const TABS = [
@@ -71,7 +71,7 @@ export default function Payments() {
       (r) =>
         `${r.new} new: ${r.posted} posted, ${r.waiting} waiting` +
         (r.duplicates ? `; ${r.duplicates} already held` : '') +
-        (r.errors.length ? `; ${r.errors.length} line(s) unreadable` : ''),
+        (r.errors.length ? `; ${plural(r.errors.length, 'line')} unreadable` : ''),
     )
   }
 
@@ -107,24 +107,26 @@ export default function Payments() {
         ) : null}
       </PageHeader>
 
-      <div className="row" style={{ marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
-        <div className="tabs" role="tablist" aria-label="Payment status">
-          {TABS.map(([value, label]) => (
-            <button
-              key={value || 'all'}
-              type="button"
-              role="tab"
-              aria-selected={status === value}
-              onClick={() => {
-                setStatus(value)
-                setPage(1)
-              }}
-            >
-              {label}
-              {value === 'unmatched' && waiting?.count ? ` (${waiting.count})` : ''}
-            </button>
-          ))}
-        </div>
+      <div className="tabs" role="tablist" aria-label="Payment status">
+        {TABS.map(([value, label]) => (
+          <button
+            key={value || 'all'}
+            type="button"
+            role="tab"
+            aria-selected={status === value}
+            onClick={() => {
+              setStatus(value)
+              setPage(1)
+            }}
+          >
+            {label}
+            {value === 'unmatched' && waiting?.count ? ` (${waiting.count})` : ''}
+          </button>
+        ))}
+      </div>
+      {/* On its own line under the tabs: beside them it sat off their baseline,
+          and at 240px its placeholder was cut short. */}
+      <div className="row" style={{ marginBottom: 12 }}>
         <input
           type="search"
           placeholder="Reference, phone, name or loan"
@@ -134,7 +136,7 @@ export default function Payments() {
             setPage(1)
           }}
           aria-label="Search payments"
-          style={{ minWidth: 240 }}
+          style={{ width: 300, maxWidth: '100%' }}
         />
       </div>
 
@@ -148,9 +150,11 @@ export default function Payments() {
             caption="Incoming payments"
             rows={rows}
             empty={
-              status === 'unmatched'
-                ? 'Nothing waiting: every payment received has been posted or rejected.'
-                : 'No payments'
+              debounced
+                ? 'No payments match that search'
+                : status === 'unmatched'
+                  ? 'Nothing waiting: every payment received has been posted or rejected'
+                  : 'No payments'
             }
             columns={[
               { key: 'paid', header: 'Paid on', render: (r) => dateOnly(r.paid_on) },

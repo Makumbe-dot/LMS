@@ -7,7 +7,6 @@ account 1000, because until it does the ledger claims cash the building does not
 hold.
 """
 from datetime import date
-from decimal import Decimal
 
 from core.models import (
     JournalEntry,

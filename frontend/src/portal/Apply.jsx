@@ -8,9 +8,24 @@ import { Link } from 'react-router-dom'
 
 import { LogoMark } from '../brand/Brand.jsx'
 import { Check, Field } from '../components/ui.jsx'
-import { fmt } from '../lib/format.js'
+import { fmt, termUnit } from '../lib/format.js'
 
 const BASE = import.meta.env.VITE_API_BASE || ''
+
+/* The header names the lender rather than repeating the form's title. A public
+   page has no organisation settings to read (they come with a staff sign-in, and
+   no public endpoint gives the name), and the mark beside it is Zinmad's own
+   artwork, so the name is set here with it. */
+const ORG_NAME = 'Zinmad Capital'
+
+/* What the loan officer asks to see besides the ID and proof of address. Only the
+   employed have a payslip; everyone else shows how the business or farm earns. */
+const PAPERS = {
+  employed: 'your latest payslip',
+  self_employed: "the business's bank or mobile-money statements (and its licence, if it has one)",
+  informal: 'mobile-money or bank statements, or any record of your sales',
+  farmer: 'records of what you sell, such as receipts or a contract with a buyer',
+}
 
 const BLANK = {
   first_name: '',
@@ -33,26 +48,41 @@ const BLANK = {
 }
 
 export default function Apply() {
-  const [products, setProducts] = useState([])
+  const [products, setProducts] = useState(null) // null until the list arrives
+  const [productsFailed, setProductsFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [values, setValues] = useState(BLANK)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(null)
 
+  // If the list does not arrive, say so and offer another go: otherwise the form
+  // sits "loading" for good, with Send disabled and no reason given.
   useEffect(() => {
+    let live = true
+    setProductsFailed(false)
     fetch(`${BASE}/api/public/products`)
-      .then((res) => (res.ok ? res.json() : []))
-      .then((list) => {
-        setProducts(list)
-        if (list.length) setValues((v) => ({ ...v, product_id: String(list[0].id) }))
+      .then((res) => {
+        if (!res.ok) throw new Error(`products: ${res.status}`)
+        return res.json()
       })
-      .catch(() => setProducts([]))
-  }, [])
+      .then((list) => {
+        if (!live) return
+        setProducts(list)
+        if (list.length) setValues((v) => ({ ...v, product_id: v.product_id || String(list[0].id) }))
+      })
+      .catch(() => live && setProductsFailed(true))
+    return () => {
+      live = false
+    }
+  }, [attempt])
 
   const product = useMemo(
-    () => products.find((p) => String(p.id) === String(values.product_id)),
+    () => (products || []).find((p) => String(p.id) === String(values.product_id)),
     [products, values.product_id],
   )
+  // A term is a number of instalments, so a weekly loan's is counted in weeks.
+  const unit = termUnit(product?.frequency)
   const set = (key) => (e) =>
     setValues((v) => ({ ...v, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }))
 
@@ -80,7 +110,7 @@ export default function Apply() {
     <div className="portal">
       <header className="portal-head">
         <LogoMark height={28} />
-        <span className="portal-title">Apply for a loan</span>
+        <span className="portal-title">{ORG_NAME}</span>
         <Link className="btn small" to="/portal">
           Already a client? Sign in
         </Link>
@@ -94,7 +124,8 @@ export default function Apply() {
             </p>
             <p className="muted">
               One of our loan officers will contact you on the number you gave, to talk it through and
-              to collect copies of your ID, payslip and proof of address.
+              to collect copies of your ID and proof of address, with{' '}
+              {PAPERS[values.income_source] || PAPERS.employed}.
             </p>
           </div>
         ) : (
@@ -105,8 +136,20 @@ export default function Apply() {
             </p>
 
             <h3>The loan</h3>
-            {products.length === 0 ? (
-              <p className="muted">Loads the loans we offer…</p>
+            {productsFailed ? (
+              <div className="banner" role="alert">
+                We could not load the loans we offer. Check your connection, then{' '}
+                <button type="button" className="btn-link" onClick={() => setAttempt((n) => n + 1)}>
+                  try again
+                </button>
+                .
+              </div>
+            ) : products === null ? (
+              <p className="muted">Loading the loans we offer…</p>
+            ) : products.length === 0 ? (
+              <p className="muted">
+                We are not taking loan applications online at the moment. Please call or visit us.
+              </p>
             ) : (
               <div className="grid cols-3">
                 <Field as="select" label="Loan" value={values.product_id} onChange={set('product_id')} required>
@@ -128,14 +171,14 @@ export default function Apply() {
                   hint={product ? `From ${fmt(product.min_amount)} to ${fmt(product.max_amount)}` : undefined}
                 />
                 <Field
-                  label="Over how many months"
+                  label={`Over how many ${unit}`}
                   type="number"
                   min={product?.min_term}
                   max={product?.max_term}
                   required
                   value={values.term_months}
                   onChange={set('term_months')}
-                  hint={product ? `${product.min_term} to ${product.max_term}` : undefined}
+                  hint={product ? `${product.min_term} to ${product.max_term} ${unit}` : undefined}
                 />
               </div>
             )}
@@ -186,7 +229,7 @@ export default function Apply() {
               required
             />
             {error ? <p className="signin-err" role="alert">{error}</p> : null}
-            <button className="btn primary" type="submit" disabled={busy || !products.length}>
+            <button className="btn primary" type="submit" disabled={busy || !products?.length}>
               {busy ? 'Sending…' : 'Send my application'}
             </button>
           </form>

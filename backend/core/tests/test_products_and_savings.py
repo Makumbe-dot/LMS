@@ -1,6 +1,6 @@
 """Savings, joint-liability groups, the charges catalogue, top-ups and the
 printable loan agreement."""
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from rest_framework.test import APIClient, APITestCase
@@ -10,7 +10,6 @@ from core.models import (
     BorrowerGroup,
     Branch,
     Charge,
-    GroupMember,
     JournalEntry,
     Loan,
     LoanStatus,

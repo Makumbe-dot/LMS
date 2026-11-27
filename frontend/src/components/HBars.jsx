@@ -13,9 +13,12 @@ export default function HBars({ rows, valueLabel = money, wide = false, overview
   const values = rows.map((r) => num(r.value) ?? 0)
   const max = Math.max(1, ...values)
   const total = values.reduce((sum, v) => sum + v, 0)
+  // One value column for every row, as wide as the longest figure, so the tracks
+  // are all the same length and the bars can be compared.
+  const valueWidth = Math.max(...values.map((v) => String(valueLabel(v)).length), 4) + 1
 
   return (
-    <div className={wide ? 'hbars wide' : 'hbars'}>
+    <div className={wide ? 'hbars wide' : 'hbars'} style={{ '--hbar-value-w': `${valueWidth}ch` }}>
       {overview && total > 0 ? (
         <div className="hbar-overview" role="img" aria-label={rows
           .map((row, i) => `${row.label} ${Math.round((values[i] / total) * 100)}%`)

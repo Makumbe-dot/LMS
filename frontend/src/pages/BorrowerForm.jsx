@@ -20,7 +20,8 @@ const BLANK = {
   employer: '',
   employee_no: '',
   job_title: '',
-  net_salary: '0',
+  // Money starts blank, not at "0", so a figure is typed in rather than after a nought.
+  net_salary: '',
   payday: '25',
   income_source: 'employed',
   business_name: '',
@@ -28,10 +29,10 @@ const BLANK = {
   business_registration_no: '',
   trading_since: '',
   business_address: '',
-  monthly_sales: '0',
-  monthly_cost_of_sales: '0',
-  monthly_expenses: '0',
-  monthly_other_repayments: '0',
+  monthly_sales: '',
+  monthly_cost_of_sales: '',
+  monthly_expenses: '',
+  monthly_other_repayments: '',
   kyc_verified: false,
   is_pep: false,
   bank_name: '',
@@ -54,12 +55,17 @@ export function businessNet(v) {
   return Math.max(0, n('monthly_sales') - n('monthly_cost_of_sales') - n('monthly_expenses') - n('monthly_other_repayments'))
 }
 
-/** Empty strings become null so the API treats them as "not supplied". */
+/* The API keeps these as figures that are never empty (a null is refused), so a
+   box left blank means none of it. */
+const MONEY = ['net_salary', 'monthly_sales', 'monthly_cost_of_sales', 'monthly_expenses',
+  'monthly_other_repayments']
+
+/** Empty strings become null so the API treats them as "not supplied"; empty money is 0. */
 function clean(values, keys) {
   const out = {}
   for (const key of keys) {
     const value = values[key]
-    out[key] = value === '' ? null : value
+    out[key] = value === '' ? (MONEY.includes(key) ? '0' : null) : value
   }
   return out
 }
@@ -135,61 +141,66 @@ export default function BorrowerForm() {
       <ErrorBanner error={error} />
 
       <form className="card" onSubmit={onSubmit}>
-        <div className="grid cols-3">
-          <Field label="First name" required value={values.first_name} onChange={set('first_name')} />
-          <Field label="Last name" required value={values.last_name} onChange={set('last_name')} />
-          <Field
-            label="National ID"
-            required={!editing}
-            disabled={editing}
-            hint={editing ? 'The national ID identifies the borrower and cannot be changed' : undefined}
-            value={values.national_id}
-            onChange={set('national_id')}
-          />
-          <Field
-            label="Date of birth"
-            type="date"
-            value={values.date_of_birth || ''}
-            onChange={set('date_of_birth')}
-          />
-          <Field as="select" label="Gender" value={values.gender || ''} onChange={set('gender')}>
-            <option value="">-</option>
-            <option value="M">M</option>
-            <option value="F">F</option>
-          </Field>
-          <Field label="Phone" required value={values.phone} onChange={set('phone')} />
-          <Field label="Email" type="email" value={values.email || ''} onChange={set('email')} />
-          <Field
-            as="select"
-            label="Send messages by"
-            value={values.preferred_channel || 'sms'}
-            onChange={set('preferred_channel')}
-            hint="Reminders, notices and receipts. WhatsApp and email fall back to SMS by themselves if a message cannot be delivered."
-          >
-            <option value="sms">SMS</option>
-            <option value="whatsapp">WhatsApp</option>
-            <option value="email">Email</option>
-          </Field>
-          <Field label="Bank" value={values.bank_name || ''} onChange={set('bank_name')} hint="Where loans are paid out by bank transfer" />
-          <Field label="Bank branch" value={values.bank_branch || ''} onChange={set('bank_branch')} />
-          <Field label="Account number" value={values.bank_account_no || ''} onChange={set('bank_account_no')} />
-          <Field label="Account name" value={values.bank_account_name || ''} onChange={set('bank_account_name')} hint="If different from the borrower's name" />
-          <Field label="Mobile-money wallet" value={values.mobile_wallet || ''} onChange={set('mobile_wallet')} hint="Blank: the phone number above" />
-          <Field
-            as="select"
-            label="Branch"
-            value={values.branch || ''}
-            onChange={set('branch')}
-            hint="The office that owns this relationship"
-          >
-            <option value="">Not assigned</option>
-            {activeBranches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Field>
-        </div>
+        {/* One heading style for every section: the Income box's rule and legend.
+            The first needs no space above it, at the top of the card. */}
+        <fieldset className="income-box" style={{ marginTop: 0 }}>
+          <legend>Personal</legend>
+          <div className="grid cols-3">
+            <Field label="First name" required value={values.first_name} onChange={set('first_name')} />
+            <Field label="Last name" required value={values.last_name} onChange={set('last_name')} />
+            <Field
+              label="National ID"
+              required={!editing}
+              disabled={editing}
+              hint={editing ? 'The national ID identifies the borrower and cannot be changed' : undefined}
+              value={values.national_id}
+              onChange={set('national_id')}
+            />
+            <Field
+              label="Date of birth"
+              type="date"
+              value={values.date_of_birth || ''}
+              onChange={set('date_of_birth')}
+            />
+            {/* Stored as M or F, as it always has been; only the words shown change. */}
+            <Field as="select" label="Gender" value={values.gender || ''} onChange={set('gender')}>
+              <option value="">Not stated</option>
+              <option value="M">Male</option>
+              <option value="F">Female</option>
+            </Field>
+          </div>
+        </fieldset>
+
+        <fieldset className="income-box">
+          <legend>Contact</legend>
+          <div className="grid cols-3">
+            <Field label="Phone" required value={values.phone} onChange={set('phone')} />
+            <Field label="Email" type="email" value={values.email || ''} onChange={set('email')} />
+            <Field
+              as="select"
+              label="Send messages by"
+              value={values.preferred_channel || 'sms'}
+              onChange={set('preferred_channel')}
+              hint="Reminders, notices and receipts. WhatsApp and email fall back to SMS by themselves if a message cannot be delivered."
+            >
+              <option value="sms">SMS</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="email">Email</option>
+            </Field>
+          </div>
+          <Field as="textarea" label="Address" rows={2} value={values.address || ''} onChange={set('address')} />
+        </fieldset>
+
+        <fieldset className="income-box">
+          <legend>Payout</legend>
+          <div className="grid cols-3">
+            <Field label="Bank" value={values.bank_name || ''} onChange={set('bank_name')} hint="Where loans are paid out by bank transfer" />
+            <Field label="Bank branch" value={values.bank_branch || ''} onChange={set('bank_branch')} />
+            <Field label="Account number" value={values.bank_account_no || ''} onChange={set('bank_account_no')} />
+            <Field label="Account name" value={values.bank_account_name || ''} onChange={set('bank_account_name')} hint="If different from the borrower's name" />
+            <Field label="Mobile-money wallet" value={values.mobile_wallet || ''} onChange={set('mobile_wallet')} hint="Leave blank to use the phone number above" />
+          </div>
+        </fieldset>
 
         <fieldset className="income-box">
           <legend>Income</legend>
@@ -279,21 +290,38 @@ export default function BorrowerForm() {
           ) : null}
         </fieldset>
 
-        <Field as="textarea" label="Address" rows={2} value={values.address || ''} onChange={set('address')} />
-        <Field as="textarea" label="Notes" rows={2} value={values.notes || ''} onChange={set('notes')} />
-
-        <div className="row">
-          <Check label="KYC verified" checked={values.kyc_verified} onChange={set('kyc_verified')} />
-          <Check
-            label="Politically exposed person (or a close relative or associate of one)"
-            checked={values.is_pep}
-            onChange={set('is_pep')}
-          />
-          <Check label="Blacklisted" checked={values.is_blacklisted} onChange={set('is_blacklisted')} />
-        </div>
+        <fieldset className="income-box">
+          <legend>Branch and checks</legend>
+          <div className="grid cols-3">
+            <Field
+              as="select"
+              label="Branch"
+              value={values.branch || ''}
+              onChange={set('branch')}
+              hint="The office that owns this relationship"
+            >
+              <option value="">Not assigned</option>
+              {activeBranches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Field>
+          </div>
+          <div className="row">
+            <Check label="KYC verified" checked={values.kyc_verified} onChange={set('kyc_verified')} />
+            <Check
+              label="Politically exposed person (or a close relative or associate of one)"
+              checked={values.is_pep}
+              onChange={set('is_pep')}
+            />
+            <Check label="Blacklisted" checked={values.is_blacklisted} onChange={set('is_blacklisted')} />
+          </div>
+          <Field as="textarea" label="Notes" rows={2} value={values.notes || ''} onChange={set('notes')} />
+        </fieldset>
 
         {!editing ? (
-          <fieldset style={{ marginTop: 8 }}>
+          <fieldset className="income-box">
             <legend>Guarantor (optional)</legend>
             <div className="grid cols-3">
               {[

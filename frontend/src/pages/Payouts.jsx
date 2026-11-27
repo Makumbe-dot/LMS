@@ -8,7 +8,7 @@ import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Field, Loading, PageHeader } from '../components/ui.jsx'
 import { post, postDownload, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { dateTime, fmt } from '../lib/format.js'
+import { dateTime, fmt, plural } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 const STATUS = { pending: 'To pay', sent: 'Sent', paid: 'Paid', failed: 'Failed' }
@@ -79,8 +79,8 @@ export default function Payouts() {
               onClick={() =>
                 act(post('/api/payouts/send-mobile'), (r) =>
                   r.live
-                    ? `${r.sent} sent to mobile money${r.failed ? `, ${r.failed} failed` : ''}`
-                    : `${r.sent} logged only: no mobile-money provider is set up yet`,
+                    ? `${plural(r.sent, 'payout')} sent by mobile money${r.failed ? `, ${r.failed} failed` : ''}`
+                    : `${plural(r.sent, 'payout')} recorded only: no mobile-money service is connected yet`,
                 )
               }
             >
@@ -91,11 +91,13 @@ export default function Payouts() {
         ) : null}
       </PageHeader>
 
+      {/* Something to set up, not a failure, so the amber notice; and in plain
+          words, since the setting's name means nothing to the people who read it. */}
       {data && !data.live ? (
-        <div className="banner" role="status">
-          <strong>No mobile-money provider is connected. </strong>
-          Wallet payouts are only logged until <code>PAYOUT_HTTP_URL</code> and the provider's fields are set in{' '}
-          <code>backend/.env</code> (from EcoCash, OneMoney or your aggregator's API documentation). Bank payouts work now
+        <div className="banner warn" role="status">
+          <strong>Mobile-money payouts are only being recorded, not sent. </strong>
+          No mobile-money service (EcoCash, OneMoney or an aggregator) is connected yet, so no money
+          moves to a wallet from here. An administrator can connect one. Bank payouts work now,
           through the bank file.
         </div>
       ) : null}

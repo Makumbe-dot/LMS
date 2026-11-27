@@ -1,59 +1,64 @@
+import { Suspense, lazy } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import Layout from './components/Layout.jsx'
 import { Loading } from './components/ui.jsx'
 import { useAuth } from './lib/auth.jsx'
 import { OrgProvider } from './lib/org.jsx'
-import Account from './pages/Account.jsx'
-import Arrears from './pages/Arrears.jsx'
-import Audit from './pages/Audit.jsx'
-import BankRec from './pages/BankRec.jsx'
-import BorrowerDetail from './pages/BorrowerDetail.jsx'
-import BorrowerForm from './pages/BorrowerForm.jsx'
-import Borrowers from './pages/Borrowers.jsx'
-import BulkImport from './pages/BulkImport.jsx'
-import Charges from './pages/Charges.jsx'
-import Collections from './pages/Collections.jsx'
-import CollectionsWork from './pages/CollectionsWork.jsx'
-import Currencies from './pages/Currencies.jsx'
-import Dashboard from './pages/Dashboard.jsx'
-import Funding from './pages/Funding.jsx'
-import Groups from './pages/Groups.jsx'
-import GoLive from './pages/GoLive.jsx'
-import Jobs from './pages/Jobs.jsx'
-import Journals from './pages/Journals.jsx'
-import Ledger from './pages/Ledger.jsx'
-import LoanBookImport from './pages/LoanBookImport.jsx'
-import LoanDetail from './pages/LoanDetail.jsx'
-import LoanNew from './pages/LoanNew.jsx'
-import Loans from './pages/Loans.jsx'
 import Login from './pages/Login.jsx'
-import Notifications from './pages/Notifications.jsx'
-import BulkMessages from './pages/BulkMessages.jsx'
-import OnlineApplications from './pages/OnlineApplications.jsx'
-import Payouts from './pages/Payouts.jsx'
-import Screening from './pages/Screening.jsx'
-import {
-  CommunicationsAutomation,
-  CommunicationsChannels,
-  CommunicationsOverview,
-  CommunicationsWording,
-} from './pages/Communications.jsx'
-import Payments from './pages/Payments.jsx'
-import PortalRequests from './pages/PortalRequests.jsx'
-import Payroll from './pages/Payroll.jsx'
-import Performance from './pages/Performance.jsx'
-import Spreadsheets from './pages/Spreadsheets.jsx'
-import Periods from './pages/Periods.jsx'
-import Products from './pages/Products.jsx'
-import Provisioning from './pages/Provisioning.jsx'
-import Savings from './pages/Savings.jsx'
-import Settings from './pages/Settings.jsx'
-import Till from './pages/Till.jsx'
-import Transactions from './pages/Transactions.jsx'
-import Users from './pages/Users.jsx'
-import Apply from './portal/Apply.jsx'
-import Portal from './portal/Portal.jsx'
+
+// Each page is its own chunk, fetched the first time it is opened: a borrower
+// on the portal or the application form no longer downloads every staff page,
+// and staff sign in to a smaller first load.
+const Account = lazy(() => import('./pages/Account.jsx'))
+const Apply = lazy(() => import('./portal/Apply.jsx'))
+const Arrears = lazy(() => import('./pages/Arrears.jsx'))
+const Audit = lazy(() => import('./pages/Audit.jsx'))
+const BankRec = lazy(() => import('./pages/BankRec.jsx'))
+const BorrowerDetail = lazy(() => import('./pages/BorrowerDetail.jsx'))
+const BorrowerForm = lazy(() => import('./pages/BorrowerForm.jsx'))
+const Borrowers = lazy(() => import('./pages/Borrowers.jsx'))
+const BulkImport = lazy(() => import('./pages/BulkImport.jsx'))
+const BulkMessages = lazy(() => import('./pages/BulkMessages.jsx'))
+const Charges = lazy(() => import('./pages/Charges.jsx'))
+const Collections = lazy(() => import('./pages/Collections.jsx'))
+const CollectionsWork = lazy(() => import('./pages/CollectionsWork.jsx'))
+const Currencies = lazy(() => import('./pages/Currencies.jsx'))
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'))
+const Funding = lazy(() => import('./pages/Funding.jsx'))
+const GoLive = lazy(() => import('./pages/GoLive.jsx'))
+const Groups = lazy(() => import('./pages/Groups.jsx'))
+const Jobs = lazy(() => import('./pages/Jobs.jsx'))
+const Journals = lazy(() => import('./pages/Journals.jsx'))
+const Ledger = lazy(() => import('./pages/Ledger.jsx'))
+const LoanBookImport = lazy(() => import('./pages/LoanBookImport.jsx'))
+const LoanDetail = lazy(() => import('./pages/LoanDetail.jsx'))
+const LoanNew = lazy(() => import('./pages/LoanNew.jsx'))
+const Loans = lazy(() => import('./pages/Loans.jsx'))
+const Notifications = lazy(() => import('./pages/Notifications.jsx'))
+const OnlineApplications = lazy(() => import('./pages/OnlineApplications.jsx'))
+const Payments = lazy(() => import('./pages/Payments.jsx'))
+const Payouts = lazy(() => import('./pages/Payouts.jsx'))
+const Payroll = lazy(() => import('./pages/Payroll.jsx'))
+const Performance = lazy(() => import('./pages/Performance.jsx'))
+const Periods = lazy(() => import('./pages/Periods.jsx'))
+const Portal = lazy(() => import('./portal/Portal.jsx'))
+const PortalRequests = lazy(() => import('./pages/PortalRequests.jsx'))
+const Products = lazy(() => import('./pages/Products.jsx'))
+const Provisioning = lazy(() => import('./pages/Provisioning.jsx'))
+const Savings = lazy(() => import('./pages/Savings.jsx'))
+const Screening = lazy(() => import('./pages/Screening.jsx'))
+const Settings = lazy(() => import('./pages/Settings.jsx'))
+const Spreadsheets = lazy(() => import('./pages/Spreadsheets.jsx'))
+const Till = lazy(() => import('./pages/Till.jsx'))
+const Transactions = lazy(() => import('./pages/Transactions.jsx'))
+const Users = lazy(() => import('./pages/Users.jsx'))
+const communications = (name) =>
+  lazy(() => import('./pages/Communications.jsx').then((m) => ({ default: m[name] })))
+const CommunicationsAutomation = communications('CommunicationsAutomation')
+const CommunicationsChannels = communications('CommunicationsChannels')
+const CommunicationsOverview = communications('CommunicationsOverview')
+const CommunicationsWording = communications('CommunicationsWording')
 
 /** Blocks a route for users without any of the named access rights. */
 function RequireRight({ rights, children }) {
@@ -70,16 +75,20 @@ export default function App() {
   // its own token, and no staff page reachable from it.
   if (pathname === '/apply') {
     return (
-      <Routes>
-        <Route path="/apply" element={<Apply />} />
-      </Routes>
+      <Suspense fallback={<Loading what="Opening the application form" />}>
+        <Routes>
+          <Route path="/apply" element={<Apply />} />
+        </Routes>
+      </Suspense>
     )
   }
   if (pathname === '/portal' || pathname.startsWith('/portal/')) {
     return (
-      <Routes>
-        <Route path="/portal/*" element={<Portal />} />
-      </Routes>
+      <Suspense fallback={<Loading what="Opening the portal" />}>
+        <Routes>
+          <Route path="/portal/*" element={<Portal />} />
+        </Routes>
+      </Suspense>
     )
   }
 

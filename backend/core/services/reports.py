@@ -4,7 +4,6 @@ transaction listing and the per-loan statement.
 Every function returns plain dicts/lists, which the report views hand to the
 JSON renderer or to the CSV writer unchanged.
 """
-from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -23,9 +22,8 @@ from ..models import (
 )
 from . import arrears as arrears_svc
 from .amortisation import add_months, q
-from .fx import to_base
+from .fx import base_currency, normalise, to_base
 from .arrears import BUCKETS, bucket_for  # noqa: F401 - re-exported; callers import from here
-from .loans import arrears
 
 ZERO = Decimal("0")
 
@@ -381,9 +379,13 @@ def transactions_report(start: date, end: date, txn_type: str | None = None) -> 
           .select_related("loan", "loan__borrower"))
     if txn_type:
         qy = qy.filter(txn_type=txn_type)
+    # Amounts are in the loan's currency, so each row says which: a page that adds
+    # them up must not label ZWG as USD.
+    base = base_currency()
     return [{
         "id": t.id, "date": t.txn_date, "loan_id": t.loan_id, "loan_no": t.loan.loan_no,
-        "borrower": t.loan.borrower.full_name, "type": t.txn_type, "amount": t.amount,
+        "borrower": t.loan.borrower.full_name, "type": t.txn_type,
+        "currency": normalise(t.loan.currency) or base, "amount": t.amount,
         "principal": t.principal_component, "interest": t.interest_component,
         "penalty": t.penalty_component, "method": t.method or None, "reference": t.reference,
         "reversed": t.reversed, "narration": t.narration,
@@ -402,8 +404,9 @@ def ecl_stage(days_past_due: int, cfg: OrganisationSetting) -> str:
 def ecl_report(as_of: date | None = None, branch_id=None) -> dict:
     """IFRS 9 staging and expected credit loss.
 
-    Loans are staged on days past due, exposure is the total amount outstanding,
-    and the provision is exposure x the stage rate held in organisation settings.
+    Loans are staged on days past due, exposure is the total amount outstanding in
+    the organisation's currency, and the provision is exposure x the stage rate held
+    in organisation settings.
     """
     as_of = as_of or date.today()
     cfg = OrganisationSetting.load()
@@ -413,7 +416,13 @@ def ecl_report(as_of: date | None = None, branch_id=None) -> dict:
         ECLStage.STAGE_3: cfg.ecl_stage3_pct,
     }
 
-    from .provisioning import booked_provision, carrying_amount, last_run, ledger_provision
+    from .provisioning import (
+        booked_provision,
+        carrying_amount,
+        exposure_amount,
+        last_run,
+        ledger_provision,
+    )
 
     rows = []
     summary = {stage: {"stage": stage, "label": ECLStage(stage).label, "loans": 0,
@@ -432,7 +441,9 @@ def ecl_report(as_of: date | None = None, branch_id=None) -> dict:
         amount = q(Decimal(loan.arrears_amount or 0))
         days = arrears_svc.days_from(loan.oldest_arrears_due, as_of)
         stage = ecl_stage(days, cfg)
-        exposure = loan.total_outstanding
+        # In the organisation's currency, as the carrying amount is: a ZWG balance
+        # added into a USD total overstated the exposure and its coverage.
+        exposure = exposure_amount(loan)
         carrying = carrying_amount(loan)
         rate = rates[stage]
         provision = q(exposure * rate / 100)
@@ -559,17 +570,17 @@ def officer_performance(branch_id=None) -> list[dict]:
     # Originations count the whole book, not only what is still running.
     originated = {r["officer_id"]: r["n"]
                   for r in Loan.objects.values("officer_id").annotate(n=Count("id"))}
-    disbursed = {
-        r["officer_id"]: r["total"]
-        for r in Loan.objects.filter(disbursement_date__isnull=False)
-        .values("officer_id")
-        .annotate(total=Coalesce(Sum("principal", output_field=_money),
-                                 Value(ZERO, output_field=_money)))
-    }
+    # In the organisation's currency, as every other column here is: summing raw
+    # principal added ZWG to USD.
+    disbursed: dict = {}
+    for loan in Loan.objects.filter(disbursement_date__isnull=False).only(
+            "officer_id", "principal", "fx_rate"):
+        disbursed[loan.officer_id] = (disbursed.get(loan.officer_id, ZERO)
+                                      + to_base(loan.principal, loan.fx_rate or 1))
     for row in rows:
         officer_id = row["key"]
         row["loans_originated"] = originated.get(officer_id, 0)
-        row["total_disbursed"] = q(Decimal(disbursed.get(officer_id, 0) or 0))
+        row["total_disbursed"] = q(disbursed.get(officer_id, ZERO))
     return rows
 
 

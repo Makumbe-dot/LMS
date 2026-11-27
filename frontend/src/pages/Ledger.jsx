@@ -6,7 +6,7 @@ import { useToast } from '../components/Toast.jsx'
 import { ExportButtons, ErrorBanner, Kpi, Loading, PageHeader, Pager } from '../components/ui.jsx'
 import { post, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { fmt, humanise, money, today } from '../lib/format.js'
+import { fmt, humanise, money, num, today } from '../lib/format.js'
 import { useOrg } from '../lib/org.jsx'
 import { useApi, useDebounced } from '../lib/useApi.js'
 
@@ -160,7 +160,7 @@ export default function Ledger() {
             onClick={rebuild}
             title="Create any missing account and post entries for transactions that have none"
           >
-            {busy ? 'Rebuilding…' : 'Rebuild'}
+            {busy ? 'Posting…' : 'Post missing entries'}
           </button>
         ) : null}
       </PageHeader>
@@ -214,14 +214,23 @@ export default function Ledger() {
               { key: 'debit', header: 'Debits', num: true, render: (r) => fmt(r.debit) },
               { key: 'credit', header: 'Credits', num: true, render: (r) => fmt(r.credit) },
               {
+                // Postings between the two dates only, with nothing brought forward,
+                // so it is the period's net and not the account's balance; the
+                // Balance sheet tab has balances as at a date. The side is where
+                // the net falls, not the account's normal side: "-600.00 Cr" was a
+                // debit written as a negative credit.
                 key: 'balance',
-                header: 'Balance',
+                header: 'Net for period',
                 num: true,
-                render: (r) => (
-                  <strong>
-                    {fmt(r.balance)} {r.side === 'debit' ? 'Dr' : 'Cr'}
-                  </strong>
-                ),
+                render: (r) => {
+                  const n = num(r.balance) ?? 0
+                  const debit = (r.side === 'debit') === n >= 0
+                  return (
+                    <strong>
+                      {fmt(Math.abs(n))} {n === 0 ? '' : debit ? 'Dr' : 'Cr'}
+                    </strong>
+                  )
+                },
               },
             ]}
           />

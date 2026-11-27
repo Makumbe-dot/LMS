@@ -24,7 +24,7 @@ import { useApi } from '../lib/useApi.js'
 /** A movement, shown with its sign and said in words as well as colour. */
 function Movement({ value }) {
   const n = num(value) ?? 0
-  if (n === 0) return <span className="tag-ok">nothing to book</span>
+  if (n === 0) return <span className="tag-ok">Nothing to book</span>
   return (
     <span className={n > 0 ? 'tag-danger' : 'tag-ok'}>
       {n > 0 ? '+' : ''}
@@ -32,6 +32,9 @@ function Movement({ value }) {
     </span>
   )
 }
+
+/** "Stage 2 - significant increase in credit risk" -> "Stage 2: significant increase in credit risk" */
+const stageLabel = (label) => String(label || '').replace(' - ', ': ')
 
 /** IFRS 9 staging, the expected credit loss, and booking it to the ledger. */
 export default function Provisioning() {
@@ -51,6 +54,7 @@ export default function Provisioning() {
 
   const wholeBook = !branchId
   const canAccount = can('accounting')
+  const nothingToBook = wholeBook && data && (num(data.total_provision_movement) ?? 0) === 0
 
   async function run(promise, message) {
     setBusy(true)
@@ -81,7 +85,7 @@ export default function Provisioning() {
   return (
     <>
       <PageHeader
-        title="Impairment and provisioning"
+        title="Provisioning"
         meta="IFRS 9 staging on days past due, and the expected credit loss booked to the ledger"
       >
         <label className="check">
@@ -155,7 +159,13 @@ export default function Provisioning() {
             {wholeBook ? (
               <>
                 <p style={{ marginTop: 0 }}>
-                  <Movement value={data.total_provision_movement} />
+                  {nothingToBook ? (
+                    <span className="tag-ok">
+                      Nothing to book: the provision carried already matches what is required.
+                    </span>
+                  ) : (
+                    <Movement value={data.total_provision_movement} />
+                  )}
                 </p>
                 <p className="muted" style={{ fontSize: 12 }}>
                   {data.last_run
@@ -166,7 +176,12 @@ export default function Provisioning() {
                   Only the movement is posted, so running a period twice posts nothing.
                 </p>
                 {canAccount ? (
-                  <button type="button" className="btn primary" onClick={openBook} disabled={busy}>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={openBook}
+                    disabled={busy || nothingToBook}
+                  >
                     Book the movement
                   </button>
                 ) : (
@@ -193,7 +208,7 @@ export default function Provisioning() {
                 {
                   key: 'stage',
                   header: 'Stage',
-                  render: (r) => <StageTag stage={r.stage} label={r.label} />,
+                  render: (r) => <StageTag stage={r.stage} label={stageLabel(r.label)} />,
                 },
                 { key: 'loans', header: 'Loans', num: true, render: (r) => r.loans },
                 { key: 'exposure', header: 'Gross exposure', num: true, render: (r) => fmt(r.exposure) },
@@ -224,55 +239,73 @@ export default function Provisioning() {
             </p>
           </div>
 
-          <DataTable
-            caption="Provision by loan"
-            rows={data.rows}
-            rowKey={(r) => r.loan_id}
-            onRowClick={(r) => navigate(`/loans/${r.loan_id}`)}
-            empty="No active loans to provision"
-            columns={[
-              { key: 'loan', header: 'Loan', render: (r) => r.loan_no },
-              { key: 'borrower', header: 'Borrower', render: (r) => r.borrower },
-              { key: 'product', header: 'Product', render: (r) => r.product },
-              { key: 'branch', header: 'Branch', render: (r) => r.branch },
-              { key: 'dpd', header: 'Days past due', num: true, render: (r) => r.days_past_due },
-              {
-                key: 'stage',
-                header: 'Stage',
-                render: (r) => <StageTag stage={r.stage} label={r.stage_label} />,
-              },
-              { key: 'exposure', header: 'Gross', num: true, render: (r) => fmt(r.exposure) },
-              {
-                key: 'carrying',
-                header: 'Carrying',
-                num: true,
-                render: (r) => fmt(r.carrying_amount),
-              },
-              { key: 'rate', header: 'Rate', num: true, render: (r) => pct(r.provision_rate_pct) },
-              {
-                key: 'required',
-                header: 'Required',
-                num: true,
-                render: (r) => fmt(r.provision_required),
-              },
-              { key: 'booked', header: 'Booked', num: true, render: (r) => fmt(r.provision_booked) },
-              {
-                key: 'movement',
-                header: 'Movement',
-                num: true,
-                render: (r) => {
-                  const n = num(r.provision_movement) ?? 0
-                  if (n === 0) return '-'
-                  return (
-                    <span className={n > 0 ? 'tag-danger' : 'tag-ok'}>
-                      {n > 0 ? '+' : ''}
-                      {fmt(r.provision_movement)}
-                    </span>
-                  )
+          <div className="card">
+            <h3>By loan</h3>
+            <DataTable
+              caption="Provision by loan"
+              rows={data.rows}
+              rowKey={(r) => r.loan_id}
+              onRowClick={(r) => navigate(`/loans/${r.loan_id}`)}
+              empty="No active loans to provision"
+              columns={[
+                { key: 'loan', header: 'Loan', render: (r) => r.loan_no },
+                {
+                  // Product and branch under the name, so the provision figures fit.
+                  key: 'borrower',
+                  header: 'Borrower',
+                  render: (r) => (
+                    <>
+                      <div>{r.borrower}</div>
+                      <small className="muted">
+                        {r.product}
+                        {r.branch && r.branch !== '-' ? ` · ${r.branch}` : ''}
+                      </small>
+                    </>
+                  ),
                 },
-              },
-            ]}
-          />
+                { key: 'dpd', header: 'Days past due', num: true, render: (r) => r.days_past_due },
+                {
+                  key: 'stage',
+                  header: 'Stage',
+                  render: (r) => (
+                    <span title={stageLabel(r.stage_label)}>
+                      <StageTag stage={r.stage} />
+                    </span>
+                  ),
+                },
+                { key: 'exposure', header: 'Gross', num: true, render: (r) => fmt(r.exposure) },
+                {
+                  key: 'carrying',
+                  header: 'Carrying',
+                  num: true,
+                  render: (r) => fmt(r.carrying_amount),
+                },
+                { key: 'rate', header: 'Rate', num: true, render: (r) => pct(r.provision_rate_pct) },
+                {
+                  key: 'required',
+                  header: 'Required',
+                  num: true,
+                  render: (r) => fmt(r.provision_required),
+                },
+                { key: 'booked', header: 'Booked', num: true, render: (r) => fmt(r.provision_booked) },
+                {
+                  key: 'movement',
+                  header: 'Movement',
+                  num: true,
+                  render: (r) => {
+                    const n = num(r.provision_movement) ?? 0
+                    if (n === 0) return '-'
+                    return (
+                      <span className={n > 0 ? 'tag-danger' : 'tag-ok'}>
+                        {n > 0 ? '+' : ''}
+                        {fmt(r.provision_movement)}
+                      </span>
+                    )
+                  },
+                },
+              ]}
+            />
+          </div>
 
           <div className="card">
             <h3>Provision runs</h3>
@@ -312,7 +345,7 @@ export default function Provisioning() {
                   },
                 },
                 { key: 'entry', header: 'Entry', render: (r) => r.entry_no || '-' },
-                { key: 'by', header: 'Booked by', render: (r) => r.run_by_name || 'system' },
+                { key: 'by', header: 'Booked by', render: (r) => r.run_by_name || 'System' },
                 {
                   key: 'actions',
                   header: '',

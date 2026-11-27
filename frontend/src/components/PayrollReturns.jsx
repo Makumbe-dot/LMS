@@ -94,6 +94,13 @@ export default function PayrollReturns({ employer, start, end }) {
         Upload what {employer || 'the employer'} actually deducted for this period. Each loan
         on the schedule is set against it; nothing is posted until you post the return.
       </p>
+      {/* The greyed button's tooltip was the only clue; say it where it is read. */}
+      {mayAct && !employer ? (
+        <p className="muted">
+          Choose an employer above (click its row, or pick it in the employer filter) to check
+          its return.
+        </p>
+      ) : null}
       <ErrorBanner error={runs.error} onRetry={runs.reload} />
       {runs.loading && !runs.data ? (
         <Loading what="Loading returns" />

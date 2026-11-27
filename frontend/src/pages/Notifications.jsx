@@ -1,16 +1,24 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import DataTable from '../components/DataTable.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { ExportButtons, Badge, ErrorBanner, Loading, PageHeader, Pager } from '../components/ui.jsx'
 import { post, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { dateTime, humanise } from '../lib/format.js'
+import { dateTime, humanise, plural } from '../lib/format.js'
 import { useApi, useDebounced } from '../lib/useApi.js'
 
 const STATUSES = ['queued', 'sent', 'cancelled', 'failed']
 const CHANNELS = { sms: 'SMS', whatsapp: 'WhatsApp', email: 'Email' }
 const KINDS = ['reminder', 'arrears', 'receipt', 'welcome', 'bulk', 'signing_code', 'portal_code']
+
+/** Who carries a channel, in place of the gateway's code name for it ("http", "smtp"). */
+const PROVIDER = { http: 'SMS provider', twilio: 'Twilio', meta: 'Meta', smtp: 'SMTP' }
+
+/** "via Twilio", or why a channel sends nothing, for the banner. */
+const route = (backend, live) =>
+  live ? `via ${PROVIDER[backend] || backend}` : backend === 'off' ? 'switched off' : 'logged only (not sent)'
 
 /**
  * The borrower messaging outbox: generated here, delivered through the configured
@@ -33,8 +41,9 @@ export default function Notifications() {
   const { data, error, loading, reload } = useApi(path)
   const gateway = useApi('/api/notifications/gateway')
   const mayAct = can('messages')
-  const delivers =
-    gateway.data?.sms_delivers || gateway.data?.email_delivers || gateway.data?.whatsapp_delivers
+  const g = gateway.data
+  const delivers = g?.sms_delivers || g?.email_delivers || g?.whatsapp_delivers
+  const filtered = Boolean(kind || debounced)
 
   const rows = data?.results || []
   const allSelected = rows.length > 0 && selected.length === rows.length
@@ -65,15 +74,17 @@ export default function Notifications() {
               type="button"
               className="btn"
               disabled={busy}
+              title="Add the instalment reminders, arrears notices and promise-to-pay reminders now due across the active book. Nothing goes until it is sent."
               onClick={() =>
-                run(
-                  post('/api/notifications/generate'),
-                  (r) =>
-                    `Queued ${r.reminders_queued} reminder(s) and ${r.arrears_notices_queued} arrears notice(s)`,
-                )
+                run(post('/api/notifications/generate'), (r) => {
+                  const made = `Queued ${plural(r.reminders_queued, 'reminder')} and ${plural(r.arrears_notices_queued, 'arrears notice')}`
+                  return r.promise_reminders_queued
+                    ? `${made}, plus ${plural(r.promise_reminders_queued, 'promise-to-pay reminder')}`
+                    : made
+                })
               }
             >
-              Generate
+              Queue reminders
             </button>
             <button
               type="button"
@@ -82,7 +93,7 @@ export default function Notifications() {
               title={
                 delivers
                   ? 'Hand each message to the gateway'
-                  : 'The gateway is set to log rather than deliver; nothing will reach a borrower'
+                  : 'Messages are only being logged, not sent: nothing will reach a borrower'
               }
               onClick={() =>
                 run(
@@ -106,7 +117,7 @@ export default function Notifications() {
               onClick={() =>
                 run(
                   post('/api/notifications/cancel', { ids: selected }),
-                  (r) => `Cancelled ${r.cancelled} message(s)`,
+                  (r) => `Cancelled ${plural(r.cancelled, 'message')}`,
                 )
               }
             >
@@ -117,24 +128,31 @@ export default function Notifications() {
         <ExportButtons path={path} name={'notifications'} />
       </PageHeader>
 
-      {gateway.data ? (
-        <div className={delivers ? 'hint' : 'banner'} role={delivers ? undefined : 'status'}>
+      {/* Amber, not red, when nothing delivers: a channel still to set up is not a
+          failure. Failed messages say so on their own rows. */}
+      {g ? (
+        <div className={delivers ? 'hint' : 'banner warn'} role={delivers ? undefined : 'status'}>
           {delivers ? (
             <>
               <strong>Delivering for real. </strong>
-              SMS via <code>{gateway.data.sms_backend}</code>, WhatsApp via{' '}
-              <code>{gateway.data.whatsapp_backend}</code>, email via{' '}
-              <code>{gateway.data.email_backend}</code>. A message that fails is retried on
-              the next run, up to {gateway.data.max_attempts} attempts, then marked failed; a
-              WhatsApp message that cannot be delivered is resent by SMS.
+              SMS {route(g.sms_backend, g.sms_delivers)}, WhatsApp{' '}
+              {route(g.whatsapp_backend, g.whatsapp_delivers)}, email{' '}
+              {route(g.email_backend, g.email_delivers)}. A message that fails is retried on the
+              next run, up to {g.max_attempts} attempts, then marked failed; a WhatsApp message
+              that cannot be delivered is resent by SMS.
+              {g.test_recipient ? (
+                <>
+                  {' '}
+                  Test mode is on, so each one goes to <strong>{g.test_recipient}</strong>
+                  {g.test_email ? ` (email to ${g.test_email})` : ''} instead of the borrower.
+                </>
+              ) : null}
             </>
           ) : (
             <>
               <strong>Nothing is being delivered. </strong>
-              The gateway is set to <code>{gateway.data.sms_backend}</code>, which logs messages
-              instead of sending them — deliberate on a development machine, so seeded data
-              cannot text real numbers. To deliver, set <code>MESSAGE_SMS_BACKEND</code> (an SMS
-              provider) and <code>MESSAGE_WHATSAPP_BACKEND=meta</code> in <code>backend/.env</code>.
+              Messages are only being logged, not sent.{' '}
+              <Link to="/communications/channels">Set up a channel on the Channels tab</Link>.
               Meanwhile the <strong>WhatsApp</strong> button on each loan opens WhatsApp with the
               message typed in.
             </>
@@ -195,7 +213,13 @@ export default function Notifications() {
           <DataTable
             caption="Message outbox"
             rows={rows}
-            empty="Nothing queued. Use Generate to build reminders from the active book."
+            empty={
+              filtered || (status && status !== 'queued')
+                ? 'No messages match these filters'
+                : status === 'queued'
+                  ? 'Nothing waiting to send. Queue reminders adds what is now due across the active book.'
+                  : 'No messages yet'
+            }
             columns={[
               ...(mayAct
                 ? [
@@ -236,24 +260,13 @@ export default function Notifications() {
                 header: 'Channel',
                 render: (r) => (
                   <>
-                    {CHANNELS[r.channel] || r.channel}
-                    {r.fallback_of_id ? <span className="muted"> (in place of WhatsApp)</span> : null}
+                    <div>{CHANNELS[r.channel] || r.channel}</div>
+                    {r.fallback_of_id ? <small className="muted">in place of WhatsApp</small> : null}
                   </>
                 ),
               },
-              { key: 'to', header: 'To', render: (r) => r.to_address },
-              { key: 'borrower', header: 'Borrower', render: (r) => r.borrower_name },
-              { key: 'loan', header: 'Loan', render: (r) => r.loan_no || '-' },
-              {
-                key: 'body',
-                header: 'Message',
-                render: (r) => (
-                  <span title={r.body} style={{ display: 'inline-block', maxWidth: 420,
-                                                overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {r.body}
-                  </span>
-                ),
-              },
+              // Status straight after the channel, and second facts under the first,
+              // so the columns a reader looks for fit a laptop screen without scrolling.
               {
                 key: 'status',
                 header: 'Status',
@@ -261,12 +274,47 @@ export default function Notifications() {
                   <>
                     <Badge value={r.status} />
                     {r.status === 'queued' && r.attempts > 0 ? (
-                      <span className="muted" title={r.error || ''}>
-                        {' '}
-                        retrying, {r.attempts} attempt{r.attempts === 1 ? '' : 's'}
-                      </span>
+                      <div>
+                        <small className="muted" title={r.error || ''}>
+                          retrying, {plural(r.attempts, 'attempt')}
+                        </small>
+                      </div>
                     ) : null}
                   </>
+                ),
+              },
+              {
+                key: 'to',
+                header: 'To',
+                render: (r) =>
+                  r.borrower_name ? (
+                    <>
+                      <div>{r.borrower_name}</div>
+                      <small className="muted">{r.to_address}</small>
+                    </>
+                  ) : (
+                    r.to_address
+                  ),
+              },
+              { key: 'loan', header: 'Loan', render: (r) => r.loan_no || '-' },
+              {
+                key: 'body',
+                header: 'Message',
+                wrap: true,
+                // Three lines at most; the whole text is on hover.
+                render: (r) => (
+                  <span
+                    title={r.body}
+                    style={{
+                      display: '-webkit-box',
+                      WebkitLineClamp: 3,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                      maxWidth: 260,
+                    }}
+                  >
+                    {r.body}
+                  </span>
                 ),
               },
               {
@@ -275,12 +323,20 @@ export default function Notifications() {
                 render: (r) =>
                   r.sent_at ? (
                     <>
-                      {dateTime(r.sent_at)}
-                      {r.provider ? <span className="muted"> via {r.provider}</span> : null}
-                      {r.test_redirect ? <span className="muted"> · test, to {r.test_redirect}</span> : null}
-                      {r.delivery_status ? (
-                        <span className="muted"> · {humanise(r.delivery_status)}</span>
-                      ) : null}
+                      <div>{dateTime(r.sent_at)}</div>
+                      <small className="muted">
+                        {[
+                          r.provider === 'by hand'
+                            ? 'by hand'
+                            : r.provider
+                              ? `via ${PROVIDER[r.provider] || r.provider}`
+                              : '',
+                          r.test_redirect ? `test, to ${r.test_redirect}` : '',
+                          r.delivery_status ? humanise(r.delivery_status) : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </small>
                     </>
                   ) : (
                     '-'
@@ -292,7 +348,7 @@ export default function Notifications() {
                 render: (r) =>
                   r.error ? (
                     <span className="tag-danger" title={r.error}
-                          style={{ display: 'inline-block', maxWidth: 260, overflow: 'hidden',
+                          style={{ display: 'inline-block', maxWidth: 220, overflow: 'hidden',
                                    textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {r.error}
                     </span>

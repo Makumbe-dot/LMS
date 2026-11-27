@@ -39,7 +39,7 @@ Two decisions worth knowing:
 """
 import csv
 import io
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
@@ -403,7 +403,7 @@ def _bring_over(borrower: Borrower, product: LoanProduct, plan: dict, row: dict,
         principal_component=loan.principal_outstanding,
         penalty_component=loan.penalties_outstanding, posted_by=user,
         reference=row.get("external_ref") or None,
-        narration=(f"Opening balance brought forward"
+        narration=("Opening balance brought forward"
                    + (f" from {row['external_ref']}" if row.get("external_ref") else "")
                    + f": {plan['paid']} paid of the original {plan['principal']}"),
     )

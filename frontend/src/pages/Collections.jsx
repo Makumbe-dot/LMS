@@ -5,7 +5,7 @@ import DataTable from '../components/DataTable.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { ExportButtons, Badge, ErrorBanner, Loading, PageHeader } from '../components/ui.jsx'
 import { qs } from '../lib/api.js'
-import { addMonthsIso, firstOfMonth, fmt, money, num } from '../lib/format.js'
+import { addMonthsIso, firstOfMonth, fmt, money, num, plural } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 export default function Collections() {
@@ -26,7 +26,7 @@ export default function Collections() {
         title="Collections due"
         meta={
           data
-            ? `${rows.length} instalments fall due in this window, ${money(totalDue)} still outstanding`
+            ? `${plural(rows.length, 'instalment')} ${rows.length === 1 ? 'falls' : 'fall'} due in this window, ${money(totalDue)} still outstanding`
             : undefined
         }
       >

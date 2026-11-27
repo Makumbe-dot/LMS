@@ -6,9 +6,21 @@ import { useToast } from '../components/Toast.jsx'
 import { Check, ErrorBanner, Field, Loading, PageHeader } from '../components/ui.jsx'
 import { patch, post } from '../lib/api.js'
 import { rightsLabel } from '../lib/auth.jsx'
+import { money, plural } from '../lib/format.js'
 import { useOrg } from '../lib/org.jsx'
 import { useApi } from '../lib/useApi.js'
 
+/**
+ * What a user may do, short enough for a table cell: "Administrator", "Read
+ * only", the one right they hold, or "9 rights" with the list in a tooltip. The
+ * whole list on one line pushed Branch, Phone and Two-factor off the screen.
+ */
+function AccessSummary({ user, catalogue }) {
+  if (user.role === 'admin') return <span className="tag-warn">Administrator</span>
+  const held = user.rights?.length ?? 0
+  if (held <= 1) return rightsLabel(user, catalogue)
+  return <span title={rightsLabel(user, catalogue)}>{plural(held, 'right')}</span>
+}
 
 export default function Users() {
   const { toast, toastError } = useToast()
@@ -89,11 +101,7 @@ export default function Users() {
             {
               key: 'role',
               header: 'Access',
-              render: (r) => (
-                <span className={r.role === 'admin' ? 'tag-warn' : undefined}>
-                  {r.role === 'admin' ? 'Administrator' : rightsLabel(r, catalogue)}
-                </span>
-              ),
+              render: (r) => <AccessSummary user={r} catalogue={catalogue} />,
             },
             { key: 'branch', header: 'Branch', render: (r) => r.branch_name || '-' },
             { key: 'phone', header: 'Phone', render: (r) => r.phone || '-' },
@@ -222,7 +230,7 @@ export default function Users() {
                   step="0.01"
                   defaultValue={user?.approval_limit ?? ''}
                   hint={`The largest loan they may approve. Blank: the organisation's limit${
-                    catalogue ? ` of ${catalogue.default_approval_limit}` : ''
+                    catalogue ? ` of ${money(catalogue.default_approval_limit)}` : ''
                   }.`}
                 />
               ) : null}

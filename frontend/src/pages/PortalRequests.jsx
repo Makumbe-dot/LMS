@@ -104,7 +104,9 @@ export default function PortalRequests() {
                     key: 'outcome',
                     header: 'Outcome',
                     wrap: true,
-                    render: (r) => `${r.outcome || '-'} (${r.handled_by_name || ''})`,
+                    // Who dealt with it in brackets, when anyone is recorded: not "Called back ()".
+                    render: (r) =>
+                      `${r.outcome || '-'}${r.handled_by_name ? ` (${r.handled_by_name})` : ''}`,
                   },
                 ]
               : mayAct
