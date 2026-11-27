@@ -404,6 +404,12 @@ is on <http://localhost:8000> with no CORS and no second server.
 
 ## Going to production
 
+**On a Linux server with Docker**, the cheap and recommended route, follow
+[deploy/README.md](deploy/README.md): one $7–18/month VPS, HTTPS by Caddy and Let's
+Encrypt (or a Cloudflare Tunnel), SSH keys only, verified backups every night with an
+encrypted off-site copy, and one command (`deploy/push.sh`) for each release. The rest of this section is for running
+directly on a Windows server.
+
 `backend/.env.production.example` is the starting point. Four things are not optional:
 
 1. **`SECRET_KEY`** — a long random value. Settings refuses to start with `DEBUG=0` and the
@@ -1031,8 +1037,8 @@ caller's atomic block, and an entry whose debits and credits disagree is refused
 written.
 
 The chart of accounts being incomplete never blocks a teller: a missing account logs a warning and
-skips the entry, and `POST /api/ledger/rebuild` (or the Rebuild button) creates the defaults and
-posts everything that was missed.
+skips the entry, and `POST /api/ledger/rebuild` (or "Post missing entries" on the General ledger
+page) creates the defaults and posts everything that was missed.
 
 The test suite asserts the invariant directly — after a lifecycle of disbursement, repayment,
 penalty accrual, waiver and write-off, the trial balance balances and account 1100 equals the sum
