@@ -37,15 +37,15 @@ test('a right granted on the Users page takes effect for that user', async ({ pa
   const username = `e2e_${unique()}`
   const password = 'Kopje-Sunrise-2026'
 
-  // An administrator adds a user with nothing ticked: read only. Nobody types a
-  // password for them; saving makes an invitation link.
+  // An administrator adds a user with nothing ticked: read only. The temporary
+  // password is left blank, so saving makes an invitation link instead.
   await signIn(page, USERS.admin)
   await page.goto('/users')
   await page.getByRole('button', { name: 'New user' }).click()
   let dialog = page.getByRole('dialog', { name: 'New user' })
   await dialog.getByLabel('Username').fill(username)
   await dialog.getByLabel('Full name').fill('End To End')
-  await expect(dialog.getByLabel(/password/i)).toHaveCount(0)
+  await expect(dialog.getByLabel('Temporary password')).toHaveValue('')
   await expect(dialog.getByRole('checkbox', { name: /Loan applications/ })).not.toBeChecked()
   await dialog.getByRole('button', { name: 'Save user' }).click()
   // The dialog closes only once the save succeeded. Not the toast: a second save can
