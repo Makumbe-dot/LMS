@@ -61,7 +61,9 @@ a root password, add the key once with that password:
 type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@SERVER_IP "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"
 ```
 
-If the provider has its own firewall in its control panel, allow TCP 22, 80 and 443.
+If the provider has its own firewall in its control panel, allow TCP 22, 80 and 443, and
+UDP 443. The UDP port carries HTTP/3, which Caddy offers to every browser: closed, the site
+still works on a PC but can fail to load on an iPhone.
 
 ### 3. Harden it
 
@@ -143,7 +145,8 @@ all. Visitors come in through a tunnel that the server dials out to.
    **`frontend:80`**.
 3. In `/opt/lms/shared/.env`: `COMPOSE_PROFILES=tunnel`, `CLOUDFLARE_TUNNEL_TOKEN=` the
    token, and the three address lines set to the new name. Run `release.sh`.
-4. Close the web ports: `sudo ufw delete allow 80/tcp && sudo ufw delete allow 443/tcp`.
+4. Close the web ports:
+   `sudo ufw delete allow 80/tcp && sudo ufw delete allow 443/tcp && sudo ufw delete allow 443/udp`.
 
 Cloudflare Access can then guard `/admin` (Zero Trust > *Access > Applications >
 Self-hosted*, path `admin`, policy *Emails* = your staff). Do not guard the whole

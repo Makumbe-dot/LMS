@@ -73,6 +73,11 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      # HTTP/3 runs over UDP. Caddy tells every browser it speaks it (the Alt-Svc
+      # header), so this has to be reachable too: with it closed, a browser that
+      # takes up the offer gets no answer at all, and iPhone Safari is slow to give
+      # up and go back to TCP, so the page does not load on the phone.
+      - "443:443/udp"
     volumes:
       - caddy_data:/data
       - caddy_config:/config

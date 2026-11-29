@@ -96,6 +96,8 @@ ufw allow OpenSSH
 # (Unused, with nothing listening, when the app comes in through a Cloudflare Tunnel.)
 ufw allow 80/tcp
 ufw allow 443/tcp
+# HTTP/3 (UDP), which Caddy offers to every browser; see docker-compose.prod.yml.
+ufw allow 443/udp
 ufw --force enable
 
 echo "== 5. Docker"
