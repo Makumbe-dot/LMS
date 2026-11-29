@@ -5,6 +5,11 @@ import { Route, Routes } from 'react-router-dom'
 import { ADMIN, TELLER, VIEWER, renderPage, stubApi } from '../test/harness.jsx'
 import Layout, { findPage } from './Layout.jsx'
 
+// The install dialog draws a code for a phone's camera; jsdom has no canvas.
+vi.mock('qrcode', () => ({
+  default: { toDataURL: vi.fn(async () => 'data:image/png;base64,AAAA') },
+}))
+
 function renderShell(route, user = ADMIN, counts = {}) {
   stubApi({
     get: {
@@ -127,6 +132,15 @@ describe('the top bar', () => {
     expect(screen.getByRole('menuitem', { name: /my account/i })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('menuitem', { name: /sign out/i }))
     expect(auth.signOut).toHaveBeenCalled()
+  })
+
+  it('offers to install the app from the avatar menu', async () => {
+    renderShell('/dashboard')
+    await userEvent.click(screen.getByRole('button', { name: /account menu/i }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /install the app/i }))
+    // The menu closes behind it; the dialog stays.
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Install the app' })).toBeInTheDocument()
   })
 
   it('finds a page by name from the search box', async () => {

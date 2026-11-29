@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { LogoFull, LogoMark, Swoosh } from '../brand/Brand.jsx'
 import Icon from '../components/Icons.jsx'
+import InstallLink from '../components/InstallApp.jsx'
 import { post } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 
@@ -401,9 +402,12 @@ export default function Login() {
                 {busy ? 'Signing in…' : 'Sign in'}
               </button>
               <div className="signin-hint">
-                <button type="button" className="btn-link" onClick={() => setForgot(true)}>
-                  Forgot your password?
-                </button>
+                <div className="signin-links">
+                  <button type="button" className="btn-link" onClick={() => setForgot(true)}>
+                    Forgot your password?
+                  </button>
+                  <InstallLink />
+                </div>
                 {demoLogins ? (
                   <span className="demo">
                     Demo logins after <code>manage.py seed</code>: admin / admin123 · officer /

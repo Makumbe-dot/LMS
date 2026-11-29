@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-rou
 
 import { LogoMark } from '../brand/Brand.jsx'
 import DataTable from '../components/DataTable.jsx'
+import InstallLink from '../components/InstallApp.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Field, Loading } from '../components/ui.jsx'
 import { dateOnly, fmt, plural, termUnit } from '../lib/format.js'
@@ -168,8 +169,11 @@ function PortalLogin({ onSignedIn }) {
       <button type="submit" className="btn primary" disabled={busy}>
         {step === 'details' ? 'Text me a code' : 'Sign in'}
       </button>
-      <p className="muted" style={{ marginTop: 16, fontSize: 13 }}>
+      <p className="muted" style={{ margin: '16px 0 0', fontSize: 13 }}>
         New client? <Link to="/apply">Apply for a loan</Link>
+      </p>
+      <p style={{ margin: '8px 0 0', fontSize: 13 }}>
+        <InstallLink portal />
       </p>
     </form>
   )

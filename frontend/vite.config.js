@@ -1,10 +1,12 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+import appManifest from './vite-app-manifest.js'
+
 // The dev server proxies /api to Django, so the app always talks to a relative
 // /api path and never needs to know which port the backend is on.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), appManifest()],
   server: {
     port: 5173,
     proxy: {

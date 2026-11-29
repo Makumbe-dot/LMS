@@ -3,12 +3,14 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { get } from '../lib/api.js'
 import { roleLabel, useAuth } from '../lib/auth.jsx'
+import { useInstallStatus } from '../lib/install.js'
 import { ACCOUNT, HOME, findPage, visibleNav } from '../lib/nav.js'
 import { useOrg } from '../lib/org.jsx'
 import { useTheme } from '../lib/theme.jsx'
 import { LogoMark } from '../brand/Brand.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import Icon from './Icons.jsx'
+import { InstallDialog } from './InstallApp.jsx'
 import { Loading } from './ui.jsx'
 
 /* The shell: sidebar, top bar, and the tabs of the section you are in.
@@ -115,6 +117,9 @@ function useOutsideClose(open, close) {
 
 function UserMenu({ user, onSignOut }) {
   const [open, setOpen] = useState(false)
+  // The dialog lives beside the menu, not in it: choosing the item closes the menu.
+  const [installing, setInstalling] = useState(false)
+  const installStatus = useInstallStatus()
   const navigate = useNavigate()
   const ref = useOutsideClose(open, () => setOpen(false))
 
@@ -155,11 +160,26 @@ function UserMenu({ user, onSignOut }) {
           >
             <Icon name="user" size={16} /> My account
           </button>
+          {/* Not inside the installed app: there is nothing left to install. */}
+          {installStatus === 'app' ? null : (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setOpen(false)
+                setInstalling(true)
+              }}
+            >
+              <Icon name="download" size={16} /> Install the app
+            </button>
+          )}
           <button type="button" role="menuitem" className="menu-item" onClick={onSignOut}>
             <Icon name="logout" size={16} /> Sign out
           </button>
         </div>
       ) : null}
+      {installing ? <InstallDialog onClose={() => setInstalling(false)} /> : null}
     </div>
   )
 }

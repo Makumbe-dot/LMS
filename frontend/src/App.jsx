@@ -1,9 +1,10 @@
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
 import Layout from './components/Layout.jsx'
 import { Loading } from './components/ui.jsx'
 import { useAuth } from './lib/auth.jsx'
+import { chooseApp } from './lib/install.js'
 import { OrgProvider } from './lib/org.jsx'
 import Login from './pages/Login.jsx'
 
@@ -72,6 +73,9 @@ function RequireRight({ rights, children }) {
 export default function App() {
   const { status, user } = useAuth()
   const { pathname } = useLocation()
+
+  // Which app this page installs as: the staff system, or a borrower's "My loans".
+  useEffect(() => chooseApp(pathname), [pathname])
 
   // The borrower portal stands apart from the staff application: its own sign-in,
   // its own token, and no staff page reachable from it.

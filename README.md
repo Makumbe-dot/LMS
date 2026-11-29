@@ -508,6 +508,27 @@ If the logo is reissued, replace `frontend/src/brand/zinmad-capital-logo.jpg` an
 `python scripts/make_brand_assets.py` to re-cut every crop from it. The name on the sidebar,
 statements and agreements is not artwork: it is the organisation name in **System → Settings**.
 
+### Installing it as an app
+
+The system installs from the browser onto a computer or a phone, with its own icon and its own
+window. There is no app store, no separate download and nothing to pay for: it is the same site
+over the same HTTPS address, and it updates when the site does. **Install the app** is under the
+sign-in form and in the avatar menu. In Chrome and Edge (Windows, Android) it is one click; on an
+iPhone, and in Safari on a Mac, the dialog names the steps in the browser's own menu, because
+those browsers allow no other way. From a computer the dialog also shows a code to scan, which
+opens the sign-in page on a phone. Inside the installed app the link is not shown.
+
+The borrower portal installs as an app of its own ("My loans", opening at `/portal`), so a
+borrower who installs never lands on the staff sign-in.
+
+How it is built: `frontend/vite-app-manifest.js` writes the two web app manifests and their
+icons into `assets/` at build time and links them from `index.html`; `src/lib/install.js`
+catches the browser's install prompt and picks the manifest for the page. The app's name and
+short name are in that plugin, and the icons are cut by `scripts/make_brand_assets.py`. There
+is deliberately no service worker and nothing is kept for offline use: every page is live
+borrower and ledger data, so the installed app needs a connection exactly as the site does.
+Browsers only install from HTTPS (or from `localhost`), which production already is.
+
 ## Tests
 
 One script runs everything that has to pass:
@@ -955,10 +976,10 @@ backend/                        Django project
 frontend/                       React + Vite single-page app
   src/
     lib/        api.js (fetch + JWT), auth.jsx, org.jsx, periods.jsx, theme.jsx, format.js,
-                useApi.js
+                useApi.js, install.js (the browser's install prompt)
     components/ Layout (the sidebar in sections, the top bar, the rail and the drawer),
                 Icons, GlobalSearch, DataTable, Modal, Toast, GroupedBars, HBars, Donut,
-                LoanTable, ui.jsx
+                LoanTable, InstallApp (the link and its dialog), ui.jsx
     pages/      Login (the slideshow), Dashboard, Borrowers, Groups, Loans, Savings,
                 Collections, Till, Arrears, Payroll, BulkImport, LoanBookImport,
                 Notifications, Transactions, Ledger, Journals, BankRec, Funding, Currencies,
@@ -968,6 +989,7 @@ frontend/                       React + Vite single-page app
                 (renderPage with the providers stubbed, stubApi by path fragment)
     styles.css  design tokens, light and dark themes, the shell, the sign-in scenes
   public/login/ drop slide-1.jpg .. slide-4.jpg here for photographs on the sign-in page
+  vite-app-manifest.js          the manifests and icons that make it installable as an app
 sql/
   01_create_database.sql        create the LMS database (run first)
   02_app_login.sql              optional SQL login and a read-only analyst login
