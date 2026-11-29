@@ -81,7 +81,7 @@ export default function appManifest() {
           // White behind the icon while the app opens: the ground the logo is drawn for.
           background_color: '#ffffff',
           // The same as the theme-color in index.html: the window's title bar.
-          theme_color: '#18191d',
+          theme_color: '#0f141d',
           icons,
         })
 

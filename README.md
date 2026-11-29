@@ -500,10 +500,19 @@ Everything lives in `backend/.env` (see `backend/.env.example` for development a
 
 ### Branding
 
-The app wears Zinmad Capital's logo and colours. The artwork lives in `frontend/src/brand/`
-(the logo as supplied, and the crops the app uses) and `backend/branding/` (the monogram for
-PDFs); the colours are the tokens at the top of `frontend/src/styles.css`, with the same values
-in `backend/core/documents.py` and `backend/core/exports.py` for statements and spreadsheets.
+The app wears Zinmad Capital's logo, on a design taken from actureva.com: white panels on a
+warm off-white page, near-black ink, a warm sand for whatever is selected, a charcoal fill for
+the main action, the device's own grotesque (Helvetica Neue, Helvetica or Arial) with light,
+tight headings, and a dark navy ground with a field of dots rolling across it behind the
+sign-in panel, the dashboard banner and the foot of the sidebar. The dots are drawn by
+`frontend/src/lib/waveField.js` on a canvas (`components/WaveField.jsx`); they stop off screen
+and hold still under "reduce motion". The logo's orange stays in the figures (charts and stat
+tiles), not in the chrome.
+
+The artwork lives in `frontend/src/brand/` (the logo as supplied, and the crops the app uses)
+and `backend/branding/` (the monogram for PDFs); the screen's colours are the tokens at the top
+of `frontend/src/styles.css`. Statements, agreements and spreadsheets keep Zinmad's own orange
+and black, set in `backend/core/documents.py` and `backend/core/exports.py`.
 If the logo is reissued, replace `frontend/src/brand/zinmad-capital-logo.jpg` and run
 `python scripts/make_brand_assets.py` to re-cut every crop from it. The name on the sidebar,
 statements and agreements is not artwork: it is the organisation name in **System → Settings**.
@@ -976,10 +985,12 @@ backend/                        Django project
 frontend/                       React + Vite single-page app
   src/
     lib/        api.js (fetch + JWT), auth.jsx, org.jsx, periods.jsx, theme.jsx, format.js,
-                useApi.js, install.js (the browser's install prompt)
+                useApi.js, install.js (the browser's install prompt), waveField.js (the
+                field of dots behind the sign-in panel and the dashboard banner)
     components/ Layout (the sidebar in sections, the top bar, the rail and the drawer),
                 Icons, GlobalSearch, DataTable, Modal, Toast, GroupedBars, HBars, Donut,
-                LoanTable, InstallApp (the link and its dialog), ui.jsx
+                LoanTable, InstallApp (the link and its dialog), WaveField (the canvas the
+                dots are drawn on), ui.jsx
     pages/      Login (the slideshow), Dashboard, Borrowers, Groups, Loans, Savings,
                 Collections, Till, Arrears, Payroll, BulkImport, LoanBookImport,
                 Notifications, Transactions, Ledger, Journals, BankRec, Funding, Currencies,
@@ -987,7 +998,7 @@ frontend/                       React + Vite single-page app
                 Account, Audit
     test/       setup.js (jsdom, storage, a loud default fetch) and harness.jsx
                 (renderPage with the providers stubbed, stubApi by path fragment)
-    styles.css  design tokens, light and dark themes, the shell, the sign-in scenes
+    styles.css  design tokens, light and dark themes, the shell, the sign-in page
   public/login/ drop slide-1.jpg .. slide-4.jpg here for photographs on the sign-in page
   vite-app-manifest.js          the manifests and icons that make it installable as an app
 sql/

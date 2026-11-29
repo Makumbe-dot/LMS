@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { get } from '../lib/api.js'
@@ -12,6 +13,7 @@ import GlobalSearch from './GlobalSearch.jsx'
 import Icon from './Icons.jsx'
 import { InstallDialog } from './InstallApp.jsx'
 import { Loading } from './ui.jsx'
+import WaveField from './WaveField.jsx'
 
 /* The shell: sidebar, top bar, and the tabs of the section you are in.
 
@@ -179,7 +181,12 @@ function UserMenu({ user, onSignOut }) {
           </button>
         </div>
       ) : null}
-      {installing ? <InstallDialog onClose={() => setInstalling(false)} /> : null}
+      {/* On the body, not here: the top bar blurs what is behind it, and an element
+          that does so boxes in anything `position: fixed` inside it, so a dialog
+          rendered in place was cut off at the bar's own height. */}
+      {installing
+        ? createPortal(<InstallDialog onClose={() => setInstalling(false)} />, document.body)
+        : null}
     </div>
   )
 }
@@ -266,6 +273,9 @@ export default function Layout() {
         onClick={closeDrawer}
       />
       <aside className="sidebar" aria-label="Sidebar">
+        <div className="sidebar-wave" aria-hidden="true">
+          <WaveField still />
+        </div>
         <div className="brand">
           <LogoMark height={24} />
           <span className="brand-text">

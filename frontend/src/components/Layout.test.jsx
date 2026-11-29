@@ -140,7 +140,9 @@ describe('the top bar', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: /install the app/i }))
     // The menu closes behind it; the dialog stays.
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(screen.getByRole('dialog', { name: 'Install the app' })).toBeInTheDocument()
+    const dialog = screen.getByRole('dialog', { name: 'Install the app' })
+    // Outside the top bar, which would otherwise box it in (see Layout.jsx).
+    expect(screen.getByRole('banner')).not.toContainElement(dialog)
   })
 
   it('finds a page by name from the search box', async () => {

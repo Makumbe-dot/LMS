@@ -1,82 +1,98 @@
 /* ===========================================================================
    Loan Management System - design tokens and component styles.
 
-   Zinmad Capital's colours: the black and the orange-to-red of its logo. Near-
-   black ink on white panels over a neutral page; a black sidebar of ten entries
-   under four captions, with the orange marking the current one and the pages
-   inside it running as tabs under the top bar; Inter for text and Plus Jakarta
-   Sans for headings. Orange fills carry near-black text, and links and selected
-   text use a burnt orange, because white on the logo's orange, or that orange as
-   text on white, cannot be read. The logo itself is never recoloured: where the
-   ground is dark it sits on a white tile (see src/brand/). Rings and crescents
-   in the brand colours sit behind the sign-in page, the foot of the sidebar and
-   the dashboard banner; the working pages stay flat.
+   The look is Actureva's (actureva.com): white panels on a warm off-white page,
+   near-black ink, a warm sand for whatever is selected, a charcoal fill for the
+   one action that matters, and a dark navy ground with a slow field of dots
+   rolling across it behind the sign-in panel, the dashboard banner and the foot
+   of the sidebar (components/WaveField.jsx). Type is the system grotesque -
+   Helvetica Neue, Helvetica or Arial - with headings at a medium weight pulled
+   tight, and small labels in a monospace, upper case and spaced out.
+
+   The logo is Zinmad Capital's and is never recoloured: where the ground is
+   dark it sits on a white tile (see src/brand/). Its orange lives on in the
+   figures - the charts and the stat tiles - and not in the chrome around them.
 
    Motion says what happened - a page arrived, a figure changed, a bar grew to
    its value - and then stops. Entrances are `backwards`, so once something has
    landed nothing is left holding a transform; the only things that keep moving
-   are the light behind the dashboard banner and the heartbeat on its Live chip.
-   All of it is switched off under prefers-reduced-motion at the foot of this file.
+   are the dots behind the sign-in panel and the dashboard banner, and the
+   heartbeat on the banner's Live chip. All of it is switched off under
+   prefers-reduced-motion at the foot of this file.
 
    Light and dark are both selected, not flipped: each mode declares its own
-   surfaces, inks and series steps. The two chart series are the brand orange
-   and a blue: black beside orange would be the logo, but a grey-black series
-   failed the chroma and lightness checks (it reads as "disabled"), so the second
-   series is the hue furthest from orange. Validated for colour-vision deficiency
-   against both surfaces - worst adjacent pair dE 26.7 light / 27.2 dark (protan),
-   33.4 / 33.1 (tritan).
+   surfaces, inks and series steps. The two chart series are the logo's orange
+   and a blue: a grey-black series beside the orange failed the chroma and
+   lightness checks (it reads as "disabled"), so the second series is the hue
+   furthest from orange. The pair was validated for colour-vision deficiency -
+   worst adjacent pair dE 26.7 light / 27.2 dark (protan), 33.4 / 33.1 (tritan).
    =========================================================================== */
 
 :root {
   color-scheme: light;
 
-  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-head: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  --font-sans: 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
+  --font-head: 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  /* the line above a heading: typewriter capitals, spaced out */
+  --font-eyebrow: 'Courier New', Courier, 'IBM Plex Mono', monospace;
 
-  /* The logo's own colours, read off the artwork: the orange of the swoosh's
-     left end, the flame where it turns, the red it deepens to, and its black.
-     Used as they are only for decoration and the brand gradient; the working
-     colours below are steps from them chosen so text on or beside them reads. */
+  /* The logo's own colours, read off the artwork. They colour figures (the brand
+     tone of a stat tile), never the chrome. */
   --brand-orange:    #f87000;
   --brand-flame:     #f04a00;
   --brand-red:       #c00000;
   --brand-black:     #0a0a10;
   --brand-gradient:  linear-gradient(135deg, #f87000 0%, #f04a00 55%, #c8140a 100%);
 
-  /* the page behind the panels: a neutral off-white, so the orange is the colour */
-  --page:            #f5f5f6;
+  /* the sands: a fill on the dark ground, a wash behind what is selected, an edge */
+  --sand:            #d6b894;
+  --sand-pale:       #f1e4d0;
+  --sand-line:       #b7a791;
+  /* The dark ground - sidebar, sign-in panel, dashboard banner - and the inks
+     on it. The same in both themes, so it is declared once. */
+  --ground:
+    radial-gradient(at 5% 87%, #282c33, transparent 59%),
+    radial-gradient(at 98% 95%, #33271e, transparent 63%),
+    linear-gradient(148deg, #111826, #0c1017 58%, #14171d);
+  --ground-ink:      #fffdf8;
+  --ground-ink-2:    #e8e4dc;
+
+  /* the page behind the panels: a warm off-white */
+  --page:            #f7f7f5;
   --surface:         #ffffff;
-  --surface-sunken:  #f7f7f8;
-  --surface-hover:   #f5f5f6;
-  --surface-3:       #eeeef0;
+  --surface-sunken:  #faf9f6;
+  --surface-hover:   #f6f4ef;
+  --surface-3:       #f1efeb;
 
-  /* ink: the logo's black, a step softer for long reading */
-  --text:            #16171a;
-  --text-secondary:  #43464d;
-  --muted:           #5f636b;
-  --faint:           #8d9199;
+  --text:            #171717;
+  --text-secondary:  #3f3b36;
+  --muted:           #625c54;
+  --faint:           #8f877b;
 
-  --border:          #e5e6e9;
-  --border-strong:   #cdd0d5;
-  --grid:            #e6e7ea;
-  --axis:            #c6c9cf;
+  --border:          #e4e0d8;
+  --border-strong:   #c8bfb1;
+  --grid:            #ebe7e0;
+  --axis:            #cbc3b6;
 
-  /* accent: orange fills with near-black text on them (6.3:1; white would be 3:1) */
-  --accent:          #f86a00;
-  --accent-strong:   #e55300;
-  --accent-soft:     #fdeadb;
-  --accent-ink:      #1a1009;
-  /* links and selected text: a burnt orange deep enough to read on white (5.6:1) */
-  --link:            #b8400a;
-  --link-strong:     #8f2f05;
-  --focus-ring:      rgba(248, 106, 0, 0.32);
-  /* kept for anything that still asks for "primary": the readable orange */
-  --primary:         #b8400a;
-  --primary-hover:   #8f2f05;
+  /* the action: a charcoal fill with white on it */
+  --action:          #111111;
+  --action-hover:    #3b362f;
+  --action-ink:      #ffffff;
+  /* what is selected or in focus: a warm brown edge, a sand wash */
+  --accent:          #6b5741;
+  --accent-strong:   #514438;
+  --accent-soft:     #eee7dc;
+  --accent-ink:      #171512;
+  /* links: a bronze deep enough to read on white (6.8:1) */
+  --link:            #7a5326;
+  --link-strong:     #513512;
+  --focus-ring:      rgba(107, 87, 65, 0.24);
+  /* kept for anything that still asks for "primary" */
+  --primary:         #7a5326;
+  --primary-hover:   #513512;
 
-  /* status, always paired with words. Danger is a crimson, pulled away from the
-     brand's orange-red so an error is never mistaken for a link. */
+  /* status, always paired with words */
   --danger:          #b4162c;
   --ok:              #2b7a4b;
   --warn:            #845a08;
@@ -89,7 +105,7 @@
 
   /* chart series - validated pair */
   --series-1:        #2a78d6;  /* disbursed */
-  --series-2:        #f0640c;  /* collected: the brand orange */
+  --series-2:        #f0640c;  /* collected: the logo's orange */
   --series-single:   #f0640c;  /* one-series bars */
   --series-1-deep:   #1d5fb0;  /* the foot of a bar, so it reads as solid */
   --series-2-deep:   #cf4e08;
@@ -101,54 +117,60 @@
   --badge-pending-bg: var(--warn-soft);     --badge-pending-fg: #845a08;
   --badge-approved-bg:var(--info-soft);     --badge-approved-fg:#2a5d8f;
   --badge-active-bg:  var(--good-soft);     --badge-active-fg:  #2b7a4b;
-  --badge-closed-bg:  var(--surface-3);     --badge-closed-fg:  #5f636b;
+  --badge-closed-bg:  var(--surface-3);     --badge-closed-fg:  #625c54;
   --badge-bad-bg:     var(--critical-soft); --badge-bad-fg:     #b4162c;
 
-  /* panels lift slightly off the page; only overlays cast real shadows */
-  --shadow:      0 1px 2px rgba(17, 18, 22, 0.04), 0 6px 18px rgba(17, 18, 22, 0.05);
-  --shadow-pop:  0 14px 36px rgba(13, 13, 16, 0.18), 0 2px 8px rgba(13, 13, 16, 0.10);
-  --backdrop:    rgba(10, 10, 12, 0.5);
-  --radius:      8px;
-  --radius-lg:   14px;
+  /* panels barely lift off the page; only overlays cast real shadows */
+  --shadow:      0 1px 2px rgba(54, 51, 47, 0.04), 0 4px 14px rgba(54, 51, 47, 0.04);
+  --shadow-pop:  0 14px 36px rgba(23, 21, 18, 0.16), 0 2px 8px rgba(23, 21, 18, 0.08);
+  --backdrop:    rgba(12, 16, 23, 0.5);
+  --radius:      9px;
+  --radius-lg:   16px;
   --topbar-h:    56px;
 }
 
 /* Dark mode: declared under the OS preference and under an explicit toggle.
-   The :not() guard lets a light stamp beat OS dark. */
+   The :not() guard lets a light stamp beat OS dark. The surfaces are the
+   ground's own navy, and the action turns to the sand fill it has there. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
 
-    --page:            #0e0f11;
-    --surface:         #17181b;
-    --surface-sunken:  #1d1e22;
-    --surface-hover:   #1f2024;
-    --surface-3:       #27282d;
+    --sand-line:       #6f6453;
 
-    --text:            #ececee;
-    --text-secondary:  #d0d2d7;
-    --muted:           #a8abb2;
-    --faint:           #7e8189;
+    --page:            #0c1017;
+    --surface:         #131922;
+    --surface-sunken:  #182029;
+    --surface-hover:   #1a222c;
+    --surface-3:       #212a35;
 
-    --border:          #2a2b30;
-    --border-strong:   #3b3d43;
-    --grid:            #2a2b30;
-    --axis:            #3b3d43;
+    --text:            #f4f0e9;
+    --text-secondary:  #d8d2c7;
+    --muted:           #a8a093;
+    --faint:           #7f786d;
 
-    --accent:          #ff8a33;
-    --accent-strong:   #ffa25c;
-    --accent-soft:     #3a2010;
-    --accent-ink:      #1a1009;
-    --link:            #ffab70;
-    --link-strong:     #ffc9a3;
-    --focus-ring:      rgba(255, 138, 51, 0.4);
-    --primary:         #ffab70;
-    --primary-hover:   #ffc9a3;
+    --border:          #252d38;
+    --border-strong:   #3a4350;
+    --grid:            #252d38;
+    --axis:            #3a4350;
+
+    --action:          #f1e4d0;
+    --action-hover:    #fff5e6;
+    --action-ink:      #171512;
+    --accent:          #d6b894;
+    --accent-strong:   #ead7ba;
+    --accent-soft:     #2e2a24;
+    --accent-ink:      #171512;
+    --link:            #e2c7a2;
+    --link-strong:     #f4e3c9;
+    --focus-ring:      rgba(214, 184, 148, 0.34);
+    --primary:         #e2c7a2;
+    --primary-hover:   #f4e3c9;
 
     --danger:          #f47786;
     --ok:              #4cc486;
     --warn:            #e9b44c;
-    --on-danger:       #0e0f11;
+    --on-danger:       #0c1017;
     --good-soft:       #16301f;
     --warn-soft:       #33280f;
     --critical-soft:   #3d1a21;
@@ -166,7 +188,7 @@
     --badge-pending-fg: #e9b44c;
     --badge-approved-fg:#8fb0e0;
     --badge-active-fg:  #4cc486;
-    --badge-closed-fg:  #a8abb2;
+    --badge-closed-fg:  #a8a093;
     --badge-bad-fg:     #f47786;
 
     --shadow:      none;
@@ -178,36 +200,41 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --page:            #0e0f11;
-  --surface:         #17181b;
-  --surface-sunken:  #1d1e22;
-  --surface-hover:   #1f2024;
-  --surface-3:       #27282d;
+  --sand-line:       #6f6453;
 
-  --text:            #ececee;
-  --text-secondary:  #d0d2d7;
-  --muted:           #a8abb2;
-  --faint:           #7e8189;
+  --page:            #0c1017;
+  --surface:         #131922;
+  --surface-sunken:  #182029;
+  --surface-hover:   #1a222c;
+  --surface-3:       #212a35;
 
-  --border:          #2a2b30;
-  --border-strong:   #3b3d43;
-  --grid:            #2a2b30;
-  --axis:            #3b3d43;
+  --text:            #f4f0e9;
+  --text-secondary:  #d8d2c7;
+  --muted:           #a8a093;
+  --faint:           #7f786d;
 
-  --accent:          #ff8a33;
-  --accent-strong:   #ffa25c;
-  --accent-soft:     #3a2010;
-  --accent-ink:      #1a1009;
-  --link:            #ffab70;
-  --link-strong:     #ffc9a3;
-  --focus-ring:      rgba(255, 138, 51, 0.4);
-  --primary:         #ffab70;
-  --primary-hover:   #ffc9a3;
+  --border:          #252d38;
+  --border-strong:   #3a4350;
+  --grid:            #252d38;
+  --axis:            #3a4350;
+
+  --action:          #f1e4d0;
+  --action-hover:    #fff5e6;
+  --action-ink:      #171512;
+  --accent:          #d6b894;
+  --accent-strong:   #ead7ba;
+  --accent-soft:     #2e2a24;
+  --accent-ink:      #171512;
+  --link:            #e2c7a2;
+  --link-strong:     #f4e3c9;
+  --focus-ring:      rgba(214, 184, 148, 0.34);
+  --primary:         #e2c7a2;
+  --primary-hover:   #f4e3c9;
 
   --danger:          #f47786;
   --ok:              #4cc486;
   --warn:            #e9b44c;
-  --on-danger:       #0e0f11;
+  --on-danger:       #0c1017;
   --good-soft:       #16301f;
   --warn-soft:       #33280f;
   --critical-soft:   #3d1a21;
@@ -225,7 +252,7 @@
   --badge-pending-fg: #e9b44c;
   --badge-approved-fg:#8fb0e0;
   --badge-active-fg:  #4cc486;
-  --badge-closed-fg:  #a8abb2;
+  --badge-closed-fg:  #a8a093;
   --badge-bad-fg:     #f47786;
 
   --shadow:      none;
@@ -253,30 +280,28 @@ code { font-family: var(--font-mono); font-size: 0.92em; }
 .error { color: var(--danger); }
 .nowrap { white-space: nowrap; }
 
-h1, h2, h3 { font-family: var(--font-head); color: var(--text); line-height: 1.25; }
-h1 { font-size: 22px; font-weight: 700; margin: 0 0 4px; letter-spacing: -0.01em; }
-h2 { font-size: 26px; font-weight: 700; margin: 0; letter-spacing: -0.02em; line-height: 1.15; }
-h3 { font-size: 15px; font-weight: 700; margin: 0 0 12px; letter-spacing: -0.01em; }
+/* Headings are set light and tight, and carry their rank by size, not weight. */
+h1, h2, h3 { font-family: var(--font-head); color: var(--text); line-height: 1.2; font-weight: 500; }
+h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.035em; }
+h2 { font-size: 28px; margin: 0; letter-spacing: -0.035em; line-height: 1.1; }
+h3 { font-size: 16.5px; margin: 0 0 12px; letter-spacing: -0.02em; }
 
 /* ---------------------------------------------------------------- layout */
-/* The sidebar is the logo's black in both themes, so the page beside it reads as
+/* The sidebar is the dark ground in both themes, so the page beside it reads as
    the lit surface. Its own tokens, because the page tokens flip with the theme
    and the sidebar should not. */
 :root {
   --sidebar-w: 252px;
   --rail-w: 68px;
-  --nav-bg: #18191d;
-  --nav-bg-2: #0b0b0d;
-  --nav-ink: #cbcdd3;
-  --nav-ink-2: #8a8d96;
-  --nav-hover: rgba(255, 255, 255, 0.06);
-  --nav-active: rgba(248, 106, 0, 0.16);
-  --nav-active-ink: #ffffff;
-  --nav-border: rgba(255, 255, 255, 0.08);
-  --nav-accent: #f87000;
-  /* Rings in the brand orange, widening out from one point like the swoosh
-     under the monogram. One drawing, not a tile: it is placed, never repeated. */
-  --brand-rings: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='400' viewBox='0 0 640 400' fill='none' stroke='%23f87000' stroke-width='1.4'%3E%3Cg transform='rotate(-11 320 330)'%3E%3Cellipse cx='320' cy='330' rx='150' ry='52' stroke-opacity='.30'/%3E%3Cellipse cx='320' cy='330' rx='205' ry='78' stroke-opacity='.24'/%3E%3Cellipse cx='320' cy='330' rx='262' ry='106' stroke-opacity='.18'/%3E%3Cellipse cx='320' cy='330' rx='322' ry='136' stroke-opacity='.13'/%3E%3Cellipse cx='320' cy='330' rx='386' ry='168' stroke-opacity='.08'/%3E%3C/g%3E%3C/svg%3E");
+  --nav-bg: #111826;
+  --nav-bg-2: #0c1017;
+  --nav-ink: #cfcabf;
+  --nav-ink-2: #8e897f;
+  --nav-hover: rgba(255, 253, 248, 0.06);
+  --nav-active: rgba(214, 184, 148, 0.16);
+  --nav-active-ink: #fffdf8;
+  --nav-border: rgba(255, 253, 248, 0.09);
+  --nav-accent: #d6b894;
 }
 
 /* The logo's ground. The artwork is drawn for white - its Z is black - so on the
@@ -284,11 +309,10 @@ h3 { font-size: 15px; font-weight: 700; margin: 0 0 12px; letter-spacing: -0.01e
 .logo-tile {
   display: inline-grid; place-items: center; flex: none;
   padding: 5px 7px; border-radius: 10px; background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 16px rgba(248, 106, 0, 0.18);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 16px rgba(0, 0, 0, 0.2);
 }
 .logo-tile img, .logo-full { display: block; }
 .logo-full { max-width: 100%; height: auto; }
-.swoosh { display: block; }
 
 .app-shell {
   display: grid; grid-template-columns: var(--sidebar-w) 1fr; min-height: 100vh;
@@ -297,21 +321,24 @@ h3 { font-size: 15px; font-weight: 700; margin: 0 0 12px; letter-spacing: -0.01e
 
 .sidebar {
   background:
-    radial-gradient(120% 34% at 0% 0%, rgba(248, 106, 0, 0.17), transparent 62%),
-    linear-gradient(180deg, var(--nav-bg) 0%, var(--nav-bg-2) 100%);
+    radial-gradient(130% 36% at 100% 100%, rgba(51, 39, 30, 0.95), transparent 72%),
+    linear-gradient(172deg, var(--nav-bg) 0%, var(--nav-bg-2) 58%, #14171d 100%);
   color: var(--nav-ink);
   display: flex; flex-direction: column;
   position: sticky; top: 0; height: 100vh; isolation: isolate;
   overflow-y: auto; overflow-x: hidden;
   scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
-/* the rings, faint, rising out of the foot of the sidebar */
-.sidebar::after {
-  content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: 240px;
-  z-index: -1; pointer-events: none; opacity: .75;
-  background: var(--brand-rings) no-repeat center bottom -36px / 190% auto;
-  mask-image: linear-gradient(180deg, transparent, #000 60%);
-  -webkit-mask-image: linear-gradient(180deg, transparent, #000 60%);
+/* the dots, faint and still, rising out of the foot of the sidebar */
+.sidebar-wave {
+  position: absolute; right: 0; bottom: 0; left: 0; height: 250px;
+  z-index: -1; pointer-events: none; opacity: .38;
+  mask-image: linear-gradient(180deg, transparent, #000 70%);
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 70%);
+}
+/* The field of dots (components/WaveField.jsx) fills whatever it is put in. */
+.wave-field {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none;
 }
 
 .brand {
@@ -321,11 +348,12 @@ h3 { font-size: 15px; font-weight: 700; margin: 0 0 12px; letter-spacing: -0.01e
 }
 .brand-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
 .brand-name {
-  font: 800 14.5px/1.2 var(--font-head); letter-spacing: -0.01em; color: #fff;
+  font: 600 14.5px/1.2 var(--font-head); letter-spacing: -0.02em; color: #fffdf8;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .brand-sub {
-  font-size: 11px; color: var(--nav-ink-2); letter-spacing: 0.04em; text-transform: uppercase;
+  font: 500 10px/1.3 var(--font-mono); color: var(--nav-ink-2); letter-spacing: 0.08em;
+  text-transform: uppercase;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .icon-btn.sidebar-close { display: none; margin-left: auto; color: var(--nav-ink); }
@@ -337,8 +365,8 @@ h3 { font-size: 15px; font-weight: 700; margin: 0 0 12px; letter-spacing: -0.01e
 .nav-caption {
   display: flex; align-items: center; gap: 10px; flex: none;
   height: 30px; margin-top: 8px; padding: 0 4px 0 12px;
-  color: var(--nav-ink-2); font: 700 10.5px/1 var(--font-head);
-  letter-spacing: 0.13em; text-transform: uppercase; white-space: nowrap;
+  color: var(--nav-ink-2); font: 500 10.5px/1 var(--font-mono);
+  letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap;
 }
 .nav-caption::after { content: ''; flex: 1; height: 1px; background: var(--nav-border); }
 
@@ -361,14 +389,13 @@ h3 { font-size: 15px; font-weight: 700; margin: 0 0 12px; letter-spacing: -0.01e
 .nav-link:active { transform: scale(.985); }
 .nav-link.active {
   color: var(--nav-active-ink); font-weight: 600;
-  background: linear-gradient(90deg, rgba(248, 106, 0, 0.26), rgba(248, 106, 0, 0.07));
-  box-shadow: inset 0 0 0 1px rgba(248, 106, 0, 0.2);
+  background: linear-gradient(90deg, rgba(214, 184, 148, 0.2), rgba(214, 184, 148, 0.06));
+  box-shadow: inset 0 0 0 1px rgba(214, 184, 148, 0.2);
 }
 .nav-link.active .icon { opacity: 1; color: var(--nav-accent); }
 .nav-link.active::before {
   content: ''; position: absolute; top: 9px; bottom: 9px; left: -12px; width: 3px;
-  border-radius: 0 3px 3px 0; background: linear-gradient(180deg, #f87000, #d81800);
-  box-shadow: 0 0 10px rgba(248, 106, 0, 0.8);
+  border-radius: 0 3px 3px 0; background: var(--nav-accent);
   animation: nav-bar-in .28s cubic-bezier(.2, .8, .2, 1) backwards;
 }
 @keyframes nav-bar-in { from { transform: scaleY(0); opacity: 0; } }
@@ -377,15 +404,15 @@ h3 { font-size: 15px; font-weight: 700; margin: 0 0 12px; letter-spacing: -0.01e
 .nav-badge {
   display: inline-grid; place-items: center; flex: none;
   min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
-  background: var(--nav-accent); color: #1a1009;
+  background: var(--nav-accent); color: #171512;
   font: 700 11px/1 var(--font-sans); font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 3px rgba(248, 106, 0, 0.16);
+  box-shadow: 0 0 0 3px rgba(214, 184, 148, 0.16);
   animation: badge-pop .35s cubic-bezier(.3, 1.4, .5, 1) backwards;
 }
-/* trouble, not just work: the logo's red, with white figures so it is not read
-   as a second orange badge */
+/* trouble, not just work: a red, with white figures so it is not read as a
+   second sand badge */
 .nav-badge.warn {
-  background: #d81800; color: #fff; box-shadow: 0 0 0 3px rgba(216, 24, 0, 0.22);
+  background: #cf2f45; color: #fff; box-shadow: 0 0 0 3px rgba(207, 47, 69, 0.24);
 }
 @keyframes badge-pop { from { transform: scale(0); opacity: 0; } }
 
@@ -401,15 +428,16 @@ h3 { font-size: 15px; font-weight: 700; margin: 0 0 12px; letter-spacing: -0.01e
   transition: background-color .15s, border-color .15s;
 }
 .nav-status:hover {
-  background: var(--nav-hover); border-color: rgba(248, 106, 0, 0.35);
+  background: var(--nav-hover); border-color: rgba(214, 184, 148, 0.4);
   color: var(--nav-ink); text-decoration: none;
 }
 .nav-status .icon { flex: none; color: var(--nav-accent); }
 .nav-status .nav-label { display: flex; flex-direction: column; gap: 4px; line-height: 1.1; }
 .nav-status small {
-  color: var(--nav-ink-2); font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--nav-ink-2); font: 500 10px/1.2 var(--font-mono); letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
-.nav-status strong { color: #fff; font-size: 12.5px; font-weight: 600; }
+.nav-status strong { color: #fffdf8; font-size: 12.5px; font-weight: 600; }
 .rail-toggle { color: var(--nav-ink-2); font-size: 12.5px; }
 .rail-toggle .rail-icon { transition: transform .22s; }
 
@@ -473,7 +501,7 @@ main.content {
 .crumb-section { color: var(--muted); font-size: 13px; }
 .crumb-sep { color: var(--faint); }
 .crumb-page {
-  font: 700 15.5px/1.2 var(--font-head); color: var(--text); letter-spacing: -0.01em;
+  font: 500 16px/1.2 var(--font-head); color: var(--text); letter-spacing: -0.025em;
 }
 
 /* The pages of the section you are in, as tabs under the top bar. Pills, so they
@@ -497,7 +525,7 @@ main.content {
 .subnav-title {
   display: inline-flex; align-items: center; gap: 7px; flex: none;
   margin-right: 8px; padding-right: 14px; border-right: 1px solid var(--border);
-  color: var(--muted); font: 700 10.5px/1 var(--font-head);
+  color: var(--muted); font: 500 10.5px/1 var(--font-mono);
   letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap;
 }
 .subnav-link {
@@ -509,8 +537,8 @@ main.content {
 .subnav-link .icon { opacity: .75; transition: opacity .15s, color .15s; }
 .subnav-link:hover { background: var(--surface-3); color: var(--text); text-decoration: none; }
 .subnav-link.active {
-  background: var(--accent-soft); color: var(--link-strong); font-weight: 600;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
+  background: var(--accent-soft); color: var(--text); font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--sand-line);
   animation: tab-settle .22s cubic-bezier(.2, .8, .2, 1) backwards;
 }
 .subnav-link.active .icon { opacity: 1; color: var(--accent-strong); }
@@ -526,8 +554,8 @@ main.content {
 .avatar-btn:hover, .avatar-btn[aria-expanded='true'] { background: var(--surface-3); }
 .avatar {
   display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
-  background: linear-gradient(135deg, #ffa24a, #f86a00); color: #1a1009;
-  font: 700 12px/1 var(--font-head); letter-spacing: 0.02em; flex: none;
+  background: var(--action); color: var(--action-ink);
+  font: 600 12px/1 var(--font-head); letter-spacing: 0.02em; flex: none;
 }
 .avatar-text {
   display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; text-align: left;
@@ -596,7 +624,7 @@ label.field.inline > span.label-text { color: var(--muted); font-size: 12.5px; }
 }
 .search-hit:hover, .search-hit:focus-visible { background: var(--accent-soft); }
 .search-kind {
-  color: var(--faint); font: 600 10.5px/1.2 var(--font-head);
+  color: var(--faint); font: 500 10.5px/1.2 var(--font-mono);
   text-transform: uppercase; letter-spacing: 0.06em;
 }
 .search-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -630,7 +658,7 @@ label.field.inline > span.label-text { color: var(--muted); font-size: 12.5px; }
 
 /* ---------------------------------------------------------------- scorecard */
 .score-head { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
-.score-value { font: 700 34px/1 var(--font-head); }
+.score-value { font: 500 36px/1 var(--font-head); letter-spacing: -0.04em; }
 .score-max { font-size: 15px; font-weight: 400; color: var(--muted); }
 .score-grade { font-size: 14px; font-weight: 600; }
 .score-factors { display: flex; flex-direction: column; gap: 12px; }
@@ -694,7 +722,7 @@ label.field.inline > span.label-text { color: var(--muted); font-size: 12.5px; }
   --tone: #f0640c; --tone-soft: rgba(248, 106, 0, 0.13);
   position: relative; display: flex; gap: 14px; align-items: flex-start;
   background: var(--surface); border: 1px solid var(--border);
-  border-radius: 14px; padding: 16px 18px; box-shadow: var(--shadow);
+  border-radius: var(--radius-lg); padding: 16px 18px; box-shadow: var(--shadow);
   margin-bottom: 16px; color: var(--text); text-decoration: none; overflow: hidden;
   transition: transform .14s ease, box-shadow .14s ease, border-color .14s;
 }
@@ -727,11 +755,11 @@ label.field.inline > span.label-text { color: var(--muted); font-size: 12.5px; }
 .kpi.linked:hover .kpi-icon { transform: scale(1.08) rotate(-4deg); }
 .kpi-body { min-width: 0; flex: 1; }
 .kpi .label {
-  color: var(--muted); font: 600 11px/1.3 var(--font-head);
-  text-transform: uppercase; letter-spacing: 0.07em;
+  color: var(--muted); font: 500 10.5px/1.3 var(--font-mono);
+  text-transform: uppercase; letter-spacing: 0.08em;
 }
 .kpi .value {
-  font: 700 24px/1.15 var(--font-head); margin-top: 5px; letter-spacing: -0.02em;
+  font: 500 27px/1.1 var(--font-head); margin-top: 6px; letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .kpi .sub { color: var(--muted); font-size: 12.5px; margin-top: 4px; min-height: 1.2em; }
@@ -755,60 +783,58 @@ label.field.inline > span.label-text { color: var(--muted); font-size: 12.5px; }
 .grid:has(> .kpi) { margin-bottom: 16px; }
 
 /* ---------------------------------------------------------------- dashboard */
-/* The banner: black in both themes, like the sidebar it sits beside, with the
-   brand's orange and red as light that drifts behind it, rings widening from
-   the right and two crescents afloat. */
+/* The banner: the dark ground in both themes, like the sidebar it sits beside,
+   with the field of dots rolling behind the words. */
 .hero-banner {
   position: relative; isolation: isolate; overflow: hidden;
   display: flex; justify-content: space-between; align-items: flex-end; gap: 18px 28px;
-  flex-wrap: wrap; margin-bottom: 18px; padding: 26px 28px;
-  border-radius: 18px; color: #fff; color-scheme: dark;
-  background: linear-gradient(115deg, #101113 0%, #1c1917 50%, #4a2008 100%);
-  box-shadow: 0 12px 32px rgba(17, 18, 22, 0.22);
+  flex-wrap: wrap; margin-bottom: 18px; padding: 28px 30px;
+  border-radius: 20px; color: var(--ground-ink); color-scheme: dark;
+  background: var(--ground);
+  /* the hairline is its edge in the dark theme, where the page is the same navy */
+  box-shadow: 0 0 0 1px rgba(255, 253, 248, 0.07), 0 12px 32px rgba(12, 16, 23, 0.2);
   animation: rise .5s cubic-bezier(.2, .8, .2, 1) backwards;
 }
-.hero-banner::before {
-  content: ''; position: absolute; inset: -45% -10%; z-index: -1;
-  background:
-    radial-gradient(36% 50% at 84% 22%, rgba(248, 106, 0, 0.62), transparent 70%),
-    radial-gradient(30% 42% at 8% 108%, rgba(192, 0, 0, 0.4), transparent 70%);
-  animation: scene-drift 18s ease-in-out infinite alternate;
-}
+.hero-banner .wave-field { z-index: -1; opacity: .8; }
+/* a shade over the dots where the words are, so the two never fight */
 .hero-banner::after {
-  content: ''; position: absolute; inset: 0; z-index: -1;
-  background: var(--brand-rings) no-repeat right -70px bottom -50px / 620px auto;
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, rgba(12, 16, 23, 0.74), rgba(12, 16, 23, 0.3) 55%, transparent 85%);
 }
-.hero-swoosh {
-  position: absolute; z-index: -1; opacity: .3;
-  animation: shape-float 14s ease-in-out infinite alternate;
-}
-.hero-swoosh.swoosh-a { top: -34px; right: 30%; }
-.hero-swoosh.swoosh-b { right: 3%; bottom: 6px; animation-duration: 11s; animation-delay: -4s; }
 .hero-text { flex: 1 1 360px; min-width: 0; }
 .hero-eyebrow {
   display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap;
-  margin: 0 0 8px; color: rgba(255, 255, 255, 0.72); font: 600 12px/1.2 var(--font-sans);
-  letter-spacing: 0.06em; text-transform: uppercase;
+  margin: 0 0 10px; color: var(--ground-ink-2); font: 600 12.5px/1.2 var(--font-eyebrow);
+  letter-spacing: 0.07em; text-transform: uppercase;
 }
-.hero-banner h2 { color: #fff; font-size: clamp(24px, 2.4vw, 32px); }
-.hero-sub { margin: 8px 0 0; color: rgba(255, 255, 255, 0.82); font-size: 14px; max-width: 70ch; }
-.hero-sub a { color: #ffb27a; font-weight: 600; }
+.hero-banner h2 { color: var(--ground-ink); font-size: clamp(26px, 2.7vw, 36px); }
+.hero-sub { margin: 10px 0 0; color: var(--ground-ink-2); font-size: 14.5px; max-width: 70ch; }
+.hero-sub a {
+  color: var(--sand-pale); font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
+}
 .hero-sub a:hover { color: #fff; }
 .hero-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .hero-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .hero-banner label.field.inline > span.label-text { color: rgba(255, 255, 255, 0.72); }
 .hero-banner input, .hero-banner select {
-  background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.24); color: #fff;
+  background: rgba(25, 28, 33, 0.82); border-color: rgba(150, 139, 124, 0.7); color: var(--ground-ink);
 }
-.hero-banner select option { background: #1c1d21; color: #fff; }
+.hero-banner select option { background: #191c21; color: var(--ground-ink); }
 .hero-banner input:hover:not(:disabled), .hero-banner select:hover:not(:disabled) {
-  border-color: rgba(255, 255, 255, 0.5);
+  border-color: var(--sand);
+}
+/* On the dark ground the action is the sand fill, and the others are outlined. */
+.hero-banner .btn.primary {
+  background: var(--sand-pale); border-color: var(--sand-pale); color: #171512;
+}
+.hero-banner .btn.primary:hover:not(:disabled) {
+  background: #fff5e6; border-color: #fff5e6; color: #171512;
 }
 .hero-banner .btn:not(.primary) {
-  background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.24); color: #fff;
+  background: rgba(25, 28, 33, 0.82); border-color: rgba(150, 139, 124, 0.7); color: var(--ground-ink);
 }
 .hero-banner .btn:not(.primary):hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.2); border-color: rgba(255, 255, 255, 0.45); color: #fff;
+  background: rgba(40, 44, 51, 0.9); border-color: var(--sand); color: var(--ground-ink);
 }
 
 /* "Live": the figures below refresh themselves; the dot is the heartbeat */
@@ -860,7 +886,7 @@ label.field.inline > span.label-text { color: var(--muted); font-size: 12.5px; }
   background: linear-gradient(100deg, var(--surface-3) 35%, var(--surface-hover) 50%, var(--surface-3) 65%);
   background-size: 200% 100%; animation: shimmer 1.3s linear infinite;
 }
-.skel-hero { height: 136px; margin-bottom: 18px; border-radius: 18px; }
+.skel-hero { height: 136px; margin-bottom: 18px; border-radius: 20px; }
 .skel-tile { height: 138px; }
 .skel-chart { height: 330px; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
@@ -945,7 +971,7 @@ label.field.inline > span.label-text { color: var(--muted); font-size: 12.5px; }
 .donut-slice.dim { opacity: .4; }
 /* 251.4 is the ring's circumference (r = 40): each slice sweeps out from nothing */
 @keyframes donut-in { from { stroke-dasharray: 0 251.4; } }
-.donut-total { fill: var(--text); font: 700 17px var(--font-head); }
+.donut-total { fill: var(--text); font: 500 18px var(--font-head); letter-spacing: -0.03em; }
 .donut-caption { fill: var(--muted); font: 500 7px var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; }
 .donut-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .donut-legend li {
@@ -1045,14 +1071,12 @@ label.check.right small { font-size: 12px; line-height: 1.4; }
 }
 .btn:active:not(:disabled) { transform: scale(.98); box-shadow: none; }
 .btn.primary {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 84%, #fff), var(--accent));
-  color: var(--accent-ink); border-color: var(--accent);
-  box-shadow: 0 1px 2px rgba(143, 47, 5, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: var(--action); color: var(--action-ink); border-color: var(--action);
+  font-weight: 600; box-shadow: 0 2px 3px rgba(54, 51, 47, 0.08);
 }
 .btn.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, var(--accent), var(--accent-strong));
-  border-color: var(--accent-strong); color: var(--accent-ink);
-  box-shadow: 0 5px 14px rgba(229, 83, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  background: var(--action-hover); border-color: var(--action-hover); color: var(--action-ink);
+  box-shadow: 0 6px 16px rgba(23, 21, 18, 0.18);
 }
 .btn.danger { background: var(--danger); color: var(--on-danger); border-color: var(--danger); }
 .btn.danger:hover:not(:disabled) {
@@ -1094,8 +1118,8 @@ label.check.right small { font-size: 12px; line-height: 1.4; }
 /* inside a panel or a dialog it is already lifted; a second shadow is noise */
 .card .table-wrap, .modal-panel .table-wrap { box-shadow: none; border-radius: var(--radius); }
 .table-wrap + .card, .table-wrap + .table-wrap, .table-wrap + form.card { margin-top: 16px; }
-/* No tabular figures on the whole table, only on td.num: in Inter they widen
-   the hyphen too, and every date and loan number read "2026 - 11 - 04". */
+/* Tabular figures only on td.num, where numbers stack; dates and loan numbers
+   read better with the face's own spacing. */
 table {
   width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface);
   font-size: 13.5px;
@@ -1132,8 +1156,7 @@ dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 0 18px; marg
 dl.kv dt, dl.kv dd { padding: 7px 0; border-bottom: 1px solid var(--border); }
 dl.kv dt { color: var(--muted); font-size: 13px; }
 /* Proportional figures: these values are left-aligned, so tabular ones line
-   nothing up, and in Inter they widen the hyphen, so 2026-09-18 read as
-   "2026 - 09 - 18". Tabular figures stay where numbers stack in a column. */
+   nothing up. Tabular figures stay where numbers stack in a column. */
 dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 dl.kv > div:first-child > dt, dl.kv > div:first-child > dd { padding-top: 0; }
 dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; padding-bottom: 0; }
@@ -1187,81 +1210,30 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
   min-height: 100vh; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
   background: var(--page);
 }
+/* The panel is the dark ground with the field of dots rolling across it (the
+   canvas, WaveField.jsx) and a shade under the words, so the dots never fight
+   them. A slide lays a photograph over the ground when one has been dropped in;
+   the slides sit on top of one another and crossfade. */
 .login-panel {
   position: relative; display: flex; flex-direction: column; justify-content: space-between;
-  padding: 36px 48px 40px; color: #fff; overflow: hidden; background: #0b0b0d;
+  padding: 36px 48px 40px; color: var(--ground-ink); overflow: hidden;
+  background: var(--ground);
 }
-
-/* Each slide is a scene on the logo's black: light in the brand's oranges and
-   reds that drifts, two soft orbs, rings widening from the corner and three
-   crescents afloat, with a photograph over it when one has been dropped in. The
-   scenes sit on top of one another and crossfade. */
-.login-scene {
-  position: absolute; inset: 0; opacity: 0; transition: opacity 1.1s ease;
-  background: linear-gradient(160deg, #1b1c20 0%, #0b0b0d 100%);
+.login-panel::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(12, 16, 23, 0.56), rgba(12, 16, 23, 0.2) 55%, transparent 85%);
 }
+.login-scene { position: absolute; inset: 0; opacity: 0; transition: opacity 1.1s ease; }
 .login-scene.is-active { opacity: 1; }
-.login-scene::before {
-  content: ''; position: absolute; inset: -20%;
-  background:
-    radial-gradient(42% 38% at 18% 12%, var(--glow-a), transparent 70%),
-    radial-gradient(46% 42% at 85% 92%, var(--glow-b), transparent 70%);
-  animation: scene-drift 9s ease-in-out infinite alternate;
-}
-.login-scene::after {
-  content: ''; position: absolute; inset: 0;
-  background: var(--brand-rings) no-repeat right -160px bottom -90px / 1000px auto;
-  transform-origin: 85% 95%;
-  animation: rings-breathe 7s ease-in-out infinite alternate;
-}
-/* four moods of the same two colours: where the orange leads, where the red does */
-.scene-dawn   { --glow-a: rgba(248, 112, 0, 0.55);   --glow-b: rgba(192, 0, 0, 0.5); }
-.scene-tide   { --glow-a: rgba(255, 160, 60, 0.42);  --glow-b: rgba(240, 74, 0, 0.5); }
-.scene-ember  { --glow-a: rgba(216, 24, 0, 0.5);     --glow-b: rgba(248, 112, 0, 0.42); }
-.scene-meadow { --glow-a: rgba(240, 74, 0, 0.45);    --glow-b: rgba(255, 150, 40, 0.42); }
 .login-photo {
-  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55;
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .42;
   animation: scene-zoom 12s ease-in-out infinite alternate;
-}
-.login-orb {
-  position: absolute; border-radius: 50%; filter: blur(40px); opacity: .5;
-  background: var(--glow-a); width: 360px; height: 360px; left: -80px; top: 30%;
-  animation: orb-float 8s ease-in-out infinite alternate;
-}
-.login-orb.orb-2 {
-  background: var(--glow-b); width: 420px; height: 420px; left: auto; right: -120px; top: -140px;
-  animation-duration: 10s; animation-delay: -3s;
-}
-/* Durations that share no common beat, so the motion never visibly repeats. */
-.login-swoosh {
-  position: absolute; opacity: .26; animation: shape-float 6s ease-in-out infinite alternate;
-}
-.login-swoosh.swoosh-1 { right: 4%; top: 13%; }
-.login-swoosh.swoosh-2 { right: 30%; top: 47%; animation-duration: 5s; animation-delay: -2s; }
-.login-swoosh.swoosh-3 { right: 16%; bottom: 20%; animation-duration: 7.5s; animation-delay: -4s; }
-@keyframes scene-drift {
-  from { transform: translate3d(-6%, -4%, 0) scale(1); }
-  to { transform: translate3d(6%, 7%, 0) scale(1.14); }
 }
 @keyframes scene-zoom {
   from { transform: scale(1); }
   to { transform: scale(1.12); }
 }
-@keyframes rings-breathe {
-  from { transform: scale(1) rotate(0deg); }
-  to { transform: scale(1.07) rotate(-3deg); }
-}
-@keyframes orb-float {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(140px, -110px, 0) scale(1.15); }
-}
-@keyframes shape-float {
-  from { transform: translate3d(0, 0, 0) rotate(0deg); }
-  to { transform: translate3d(-46px, -54px, 0) rotate(-14deg); }
-}
-.login-panel.still .login-scene::before, .login-panel.still .login-scene::after,
-.login-panel.still .login-photo,
-.login-panel.still .login-orb, .login-panel.still .login-swoosh { animation: none; }
+.login-panel.still .login-photo { animation: none; }
 
 @keyframes story-in {
   from { opacity: 0; transform: translateY(14px); }
@@ -1272,12 +1244,12 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 .login-dots { position: relative; z-index: 1; display: flex; gap: 8px; margin-top: 30px; }
 .login-dots button {
   position: relative; width: 34px; height: 4px; padding: 0; border: none; border-radius: 2px;
-  background: rgba(255, 255, 255, 0.22); cursor: pointer; overflow: hidden;
+  background: rgba(255, 253, 248, 0.22); cursor: pointer; overflow: hidden;
 }
 .login-dots button.is-active { width: 56px; }
 .login-dot-fill {
   position: absolute; inset: 0; transform-origin: left; transform: scaleX(0);
-  background: #ffb27a;
+  background: var(--sand-pale);
 }
 .login-dots button.is-active .login-dot-fill { animation: dot-fill 3s linear forwards; }
 .login-panel.still .login-dots button.is-active .login-dot-fill { animation: none; transform: none; }
@@ -1285,32 +1257,40 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 
 .login-brand {
   position: relative; z-index: 1; display: flex; align-items: center; gap: 12px;
-  font: 800 17px/1.2 var(--font-head); letter-spacing: -0.01em;
+  font: 500 17px/1.2 var(--font-head); letter-spacing: -0.02em;
 }
-.login-story { position: relative; z-index: 1; max-width: 520px; animation: story-in .7s ease both; }
+.login-story { position: relative; z-index: 1; max-width: 560px; animation: story-in .7s ease both; }
+/* a pool of the ground's own dark behind the words, wherever a ribbon passes */
+.login-story::before {
+  content: ''; position: absolute; inset: -48px -64px; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(12, 16, 23, 0.86), rgba(12, 16, 23, 0.6) 62%, transparent);
+}
 .login-tag {
-  margin: 0 0 12px; color: #ffb27a; font: 600 12px/1.2 var(--font-sans);
-  letter-spacing: 0.1em; text-transform: uppercase;
+  margin: 0 0 14px; color: var(--sand-pale); font: 600 13px/1.3 var(--font-eyebrow);
+  letter-spacing: 0.075em; text-transform: uppercase;
 }
 .login-story h1 {
-  color: #fff; font-size: clamp(30px, 3.4vw, 44px); font-weight: 800; line-height: 1.08;
-  letter-spacing: -0.025em; margin: 0 0 14px;
+  color: var(--ground-ink); font-size: clamp(32px, 3.7vw, 50px); font-weight: 500; line-height: 1.04;
+  letter-spacing: -0.035em; margin: 0 0 16px;
 }
-.login-lead { margin: 0 0 30px; color: rgba(255, 255, 255, 0.76); font-size: 16px; line-height: 1.55; }
+.login-lead {
+  margin: 0 0 30px; color: var(--ground-ink-2); font-size: 17px; line-height: 1.55;
+  letter-spacing: -0.01em;
+}
 .login-points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .login-points li { display: flex; align-items: center; gap: 14px; }
 .login-points li > span:last-child { display: flex; flex-direction: column; gap: 2px; }
 .login-points strong { font-size: 14.5px; font-weight: 600; }
-.login-points small { color: rgba(255, 255, 255, 0.62); font-size: 12.5px; }
+.login-points small { color: rgba(232, 228, 220, 0.7); font-size: 12.5px; }
 .login-point-icon {
   display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px;
-  border-radius: 12px; background: rgba(255, 255, 255, 0.09); color: #ffb27a;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px; background: rgba(25, 28, 33, 0.78); color: var(--sand-pale);
+  border: 1px solid rgba(150, 139, 124, 0.6);
 }
 .login-side { display: flex; align-items: center; justify-content: center; padding: 32px 24px; }
 .signin-card {
   width: 100%; max-width: 420px; padding: 36px 34px;
-  border: 1px solid var(--border); border-radius: 18px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 20px; background: var(--surface);
   box-shadow: var(--shadow);
 }
 /* The logo on the sign-in card, on white whatever the theme: in the light theme
@@ -1320,27 +1300,22 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
   display: flex; justify-content: center; margin: -8px 0 20px; padding: 14px 16px;
   border-radius: 14px; background: #fff;
 }
-/* one thin line of the brand gradient across the top of the card */
 .signin-card { position: relative; overflow: hidden; }
-.signin-card::before {
-  content: ''; position: absolute; top: 0; right: 0; left: 0; height: 4px;
-  background: var(--brand-gradient);
-}
 .signin-wordmark {
   margin: 0 0 6px; color: var(--text);
-  font: 800 26px/1.15 var(--font-head); letter-spacing: -0.02em;
+  font: 500 30px/1.1 var(--font-head); letter-spacing: -0.04em;
 }
 .signin-welcome { margin: 0 0 22px; color: var(--muted); font: 400 14px/1.45 var(--font-sans); }
 .signin-code { font: 600 22px/1 var(--font-mono); letter-spacing: 0.3em; text-align: center; }
 .signin-label {
-  display: block; margin-bottom: 5px; color: var(--muted);
-  font: 600 11.5px/1.3 var(--font-sans); letter-spacing: 0.09em; text-transform: uppercase;
+  display: block; margin-bottom: 6px; color: var(--muted);
+  font: 500 11px/1.3 var(--font-mono); letter-spacing: 0.09em; text-transform: uppercase;
 }
 .signin-input {
-  display: block; width: 100%; height: 42px; margin-bottom: 15px; padding: 0 12px;
-  border-radius: 7px; font-size: 15px;
+  display: block; width: 100%; height: 44px; margin-bottom: 15px; padding: 0 12px;
+  border-radius: var(--radius); font-size: 15px;
 }
-.signin-btn { width: 100%; min-height: 42px; margin-top: 2px; font-size: 14.5px; font-weight: 600; }
+.signin-btn { width: 100%; min-height: 46px; margin-top: 2px; font-size: 14.5px; font-weight: 600; }
 .signin-err, .signin-note {
   margin: 0 0 16px; padding: 9px 12px; border-radius: 7px;
   font-size: 13px; font-weight: 500; line-height: 1.45;
@@ -1370,13 +1345,13 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 @keyframes modal-in { from { opacity: 0; transform: translateY(12px) scale(.985); } }
 .modal-panel.wide { max-width: 1040px; }
 .modal-panel.narrow { max-width: 520px; }
-.modal-panel h3 { font-size: 18px; }
+.modal-panel h3 { font-size: 19px; letter-spacing: -0.03em; }
 
 /* "Install the app": the link under a sign-in form, and its dialog */
 .install-link { display: inline-flex; align-items: center; gap: 5px; }
 .install-lead { margin: 0; color: var(--text-secondary); line-height: 1.55; }
 .install-part { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
-.install-part h4 { margin: 0 0 10px; font: 700 14px/1.3 var(--font-head); letter-spacing: -0.01em; }
+.install-part h4 { margin: 0 0 10px; font: 500 16px/1.3 var(--font-head); letter-spacing: -0.02em; }
 .install-part p { margin: 0 0 8px; line-height: 1.55; }
 .install-part p:last-child { margin-bottom: 0; }
 .install-part .btn .icon { margin-right: 6px; }
@@ -1619,11 +1594,15 @@ span.hint { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
   .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
   .span-2 { grid-column: auto; }
   .hero-banner { align-items: stretch; }
+  /* stacked, the words and controls reach right across the dots: shade it all */
+  .hero-banner::after { background: rgba(12, 16, 23, 0.5); }
+  .login-panel::after { background: rgba(12, 16, 23, 0.42); }
+  .login-story::before { display: none; }
   .hero-tools { justify-content: flex-start; }
   .login-page { grid-template-columns: minmax(0, 1fr); }
   .login-panel { padding: 22px 24px 26px; gap: 18px; }
   .login-story h1 { font-size: 24px; }
-  .login-lead, .login-points, .login-swoosh, .login-dots { display: none; }
+  .login-lead, .login-points, .login-dots { display: none; }
 }
 @media (max-width: 560px) {
   .stat-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1649,7 +1628,7 @@ span.hint { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
   display: flex; align-items: center; gap: 12px; padding: 12px 16px;
   background: var(--surface); border-bottom: 1px solid var(--border);
 }
-.portal-title { flex: 1; font-weight: 700; font-family: var(--font-head); }
+.portal-title { flex: 1; font: 500 17px/1.2 var(--font-head); letter-spacing: -0.02em; }
 .portal-main { max-width: 880px; margin: 0 auto; padding: 20px 16px 48px; }
 .portal-login {
   max-width: 420px; margin: 40px auto; display: flex; flex-direction: column; gap: 10px;
@@ -1687,10 +1666,13 @@ span.hint { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
 }
 .comm-figures > div { padding: 10px 12px; border-radius: 10px; background: var(--surface-sunken); }
 .comm-figures dt {
-  color: var(--muted); font: 600 10.5px/1.2 var(--font-head); letter-spacing: .06em;
+  color: var(--muted); font: 500 10.5px/1.2 var(--font-mono); letter-spacing: .08em;
   text-transform: uppercase;
 }
-.comm-figures dd { margin: 4px 0 0; font: 700 20px/1.1 var(--font-head); font-variant-numeric: tabular-nums; }
+.comm-figures dd {
+  margin: 4px 0 0; font: 500 22px/1.1 var(--font-head); letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
 .comm-foot { margin: auto 0 0; padding-top: 8px; font-size: 12.5px; }
 .comm-lead { margin: 12px 0 8px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
 .comm-keys { margin: 0 0 4px; padding-left: 18px; font-size: 12px; color: var(--muted); }

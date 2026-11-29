@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 
-import { LogoFull, LogoMark, Swoosh } from '../brand/Brand.jsx'
+import { LogoFull, LogoMark } from '../brand/Brand.jsx'
 import Icon from '../components/Icons.jsx'
 import InstallLink from '../components/InstallApp.jsx'
+import WaveField from '../components/WaveField.jsx'
 import { post } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 
@@ -10,17 +11,17 @@ import { useAuth } from '../lib/auth.jsx'
  * The sign-in page: a panel that turns through what the system does, and the
  * form beside it. Below 900px the panel becomes a short banner above the form.
  *
- * Each slide has its own animated scene, and looks for a photograph at
- * /login/slide-N.jpg (frontend/public/login/). None ships with the code, because
- * a stock photo needs a licence; until one is dropped in, the slide shows its
- * scene alone, which is a finished look on its own, not a placeholder.
+ * Behind the slides is the dark ground with its field of dots (WaveField). Each
+ * slide also looks for a photograph at /login/slide-N.jpg (frontend/public/login/)
+ * to lay over it. None ships with the code, because a stock photo needs a
+ * licence; until one is dropped in the ground shows alone, which is a finished
+ * look on its own, not a placeholder.
  */
 const SLIDES = [
   {
     tag: 'Built for microfinance',
     title: 'Lending that keeps its own books.',
     body: 'Quote, approve, disburse and collect, while the ledger, arrears and provisions keep up on their own.',
-    scene: 'dawn',
     points: [
       { icon: 'loans', title: 'Salary and group loans', sub: 'Monthly, fortnightly or weekly' },
       { icon: 'book', title: 'A ledger that keeps itself', sub: 'Every movement posted, every month reconciled' },
@@ -31,7 +32,6 @@ const SLIDES = [
     tag: 'Collections',
     title: 'Every payment, placed.',
     body: 'Cash at the till, payroll deductions, bank transfers and mobile money all land on the right instalment, oldest first.',
-    scene: 'tide',
     points: [
       { icon: 'till', title: 'Teller tills', sub: 'Counted against what the system recorded' },
       { icon: 'scale', title: 'Bank reconciliation', sub: 'Statement lines matched to the ledger' },
@@ -42,7 +42,6 @@ const SLIDES = [
     tag: 'Control',
     title: 'Four eyes on every dollar.',
     body: 'Maker-checker approvals, journals that pass through a second pair of hands, and months that close in order.',
-    scene: 'ember',
     points: [
       { icon: 'userCog', title: 'Maker-checker', sub: 'Nobody approves their own loan' },
       { icon: 'lock', title: 'Period close', sub: 'A signed-off month stays signed off' },
@@ -53,7 +52,6 @@ const SLIDES = [
     tag: 'Fair to borrowers',
     title: 'Clear costs, humane rules.',
     body: 'The APR and every fee on the agreement, due dates that step over holidays, and a credit bureau check on the file.',
-    scene: 'meadow',
     points: [
       { icon: 'percent', title: 'The APR, fees included', sub: 'On the quote and the agreement' },
       { icon: 'calendar', title: 'A holiday calendar', sub: 'Nothing falls due on a closed day' },
@@ -80,7 +78,7 @@ function usePrefersReducedMotion() {
 }
 
 /** The slideshow panel: one slide showing, the next fading in every few seconds,
- * over a background that never stops moving. It does not pause under the mouse:
+ * over a ground that never stops moving. It does not pause under the mouse:
  * the panel is half the screen, so the pointer is often there and the page looked
  * stuck. Shared with the pages where staff choose their password. */
 export function Slideshow() {
@@ -104,7 +102,7 @@ export function Slideshow() {
       {SLIDES.map((s, i) => (
         <div
           key={s.tag}
-          className={`login-scene scene-${s.scene}${i === index ? ' is-active' : ''}`}
+          className={`login-scene${i === index ? ' is-active' : ''}`}
           aria-hidden="true"
         >
           {photos[i] !== false ? (
@@ -116,19 +114,9 @@ export function Slideshow() {
               onError={() => setPhotos((p) => ({ ...p, [i]: false }))}
             />
           ) : null}
-          <span className="login-orb orb-1" />
-          <span className="login-orb orb-2" />
-          <span className="login-swoosh swoosh-1">
-            <Swoosh width={380} />
-          </span>
-          <span className="login-swoosh swoosh-2">
-            <Swoosh width={190} />
-          </span>
-          <span className="login-swoosh swoosh-3">
-            <Swoosh width={110} />
-          </span>
         </div>
       ))}
+      <WaveField still={reduced} />
 
       <div className="login-brand">
         <LogoMark height={30} />

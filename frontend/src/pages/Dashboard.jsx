@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { Swoosh } from '../brand/Brand.jsx'
 import CountUp from '../components/CountUp.jsx'
 import Donut from '../components/Donut.jsx'
 import GroupedBars from '../components/GroupedBars.jsx'
@@ -10,6 +9,7 @@ import Icon from '../components/Icons.jsx'
 import { useToast } from '../components/Toast.jsx'
 import TrendLine from '../components/TrendLine.jsx'
 import { ErrorBanner, Kpi } from '../components/ui.jsx'
+import WaveField from '../components/WaveField.jsx'
 import { post, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 import { getCurrency, humanise, money, num, pct, plural, today } from '../lib/format.js'
@@ -224,12 +224,7 @@ export default function Dashboard() {
     <>
       {error ? <ErrorBanner error={error} onRetry={reload} /> : null}
       <section className="hero-banner" aria-labelledby="dash-title">
-        <span className="hero-swoosh swoosh-a" aria-hidden="true">
-          <Swoosh width={260} />
-        </span>
-        <span className="hero-swoosh swoosh-b" aria-hidden="true">
-          <Swoosh width={120} />
-        </span>
+        <WaveField />
         <div className="hero-text">
           <p className="hero-eyebrow">
             <span>{longDate(data.as_of)}</span>
