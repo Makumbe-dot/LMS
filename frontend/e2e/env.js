@@ -48,6 +48,12 @@ export const backendEnv = {
   ...process.env,
   MESSAGE_SMS_BACKEND: 'file',
   MESSAGE_FILE_PATH: messagesFile,
+  // Whatever backend/.env says, nothing in a run is delivered for real, and no
+  // test mode redirects a text away from the number a test looks it up by.
+  MESSAGE_WHATSAPP_BACKEND: 'console',
+  MESSAGE_EMAIL_BACKEND: 'console',
+  MESSAGE_TEST_RECIPIENT: '',
+  MESSAGE_TEST_EMAIL: '',
   DB_NAME: dbName,
   DEBUG: '1',
   SECURE_SSL_REDIRECT: '0',

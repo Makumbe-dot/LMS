@@ -686,7 +686,8 @@ follow the journeys that matter most when they break:
 
 They need a database of their own, because every run empties it: create `LMS_e2e` as in step 1 of
 the quick start (any name works if it contains `e2e`; set `E2E_DB_NAME`). The connection settings
-come from `backend/.env` as usual; only the database name is overridden. Then:
+come from `backend/.env` as usual; the database name is overridden, and so are the message
+settings, so a run delivers nothing for real and ignores `MESSAGE_TEST_RECIPIENT`. Then:
 
 ```powershell
 cd frontend
