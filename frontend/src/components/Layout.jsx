@@ -1,5 +1,4 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { get } from '../lib/api.js'
@@ -181,12 +180,9 @@ function UserMenu({ user, onSignOut }) {
           </button>
         </div>
       ) : null}
-      {/* On the body, not here: the top bar blurs what is behind it, and an element
-          that does so boxes in anything `position: fixed` inside it, so a dialog
-          rendered in place was cut off at the bar's own height. */}
-      {installing
-        ? createPortal(<InstallDialog onClose={() => setInstalling(false)} />, document.body)
-        : null}
+      {/* The dialog puts itself on the body: rendered in place it was cut off at the
+          top bar's own height (see InstallDialog). */}
+      {installing ? <InstallDialog onClose={() => setInstalling(false)} /> : null}
     </div>
   )
 }

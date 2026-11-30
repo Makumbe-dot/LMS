@@ -65,13 +65,46 @@ describe('Install the app', () => {
     render(<InstallLink />)
     await open()
 
-    expect(screen.getByRole('region', { name: 'On this phone or tablet' })).toHaveTextContent(
-      'Add to Home Screen',
-    )
+    const here = screen.getByRole('region', { name: 'On this phone or tablet' })
+    const [first, second, third] = within(here).getAllByRole('listitem')
+    expect(first).toHaveTextContent('Tap the Share button , a square with an arrow pointing up, at the foot of the screen.')
+    expect(second).toHaveTextContent('Add to Home Screen')
+    expect(third).toHaveTextContent('Tap Add.')
+    // An iPhone says nothing when it has added the app, so the dialog says where to look.
+    expect(here).toHaveTextContent('Look for the Zinmad icon on your home screen')
     expect(screen.getByRole('region', { name: 'On a computer' })).toHaveTextContent(
       window.location.origin,
     )
     expect(screen.queryByRole('img')).toBeNull()
+  })
+
+  it('sends Safari 26 to the three dots, which is where its Share now is', async () => {
+    // As an iPhone on iOS 26 really reports itself: the iOS number frozen at 18.
+    useBrowser(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.1 Mobile/15E148 Safari/604.1',
+    )
+    render(<InstallLink />)
+    await open()
+
+    const here = screen.getByRole('region', { name: 'On this phone or tablet' })
+    const [first, second, third] = within(here).getAllByRole('listitem')
+    expect(first).toHaveTextContent(/^Tap the three dots beside the address bar, at the foot of the screen, then tap Share\./)
+    expect(second).toHaveTextContent('Add to Home Screen')
+    expect(third).toHaveTextContent('Leave Open as Web App switched on and tap Add.')
+    // Scrolling down to the link shrinks Safari's bar and hides the dots.
+    expect(here).toHaveTextContent('If the bar has shrunk to just the address')
+  })
+
+  it('points Chrome on an iPhone at the top of the screen', async () => {
+    useBrowser(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/142.0.7444.77 Mobile/15E148 Safari/604.1',
+    )
+    render(<InstallLink />)
+    await open()
+
+    const here = screen.getByRole('region', { name: 'On this phone or tablet' })
+    expect(within(here).getAllByRole('listitem')[0]).toHaveTextContent('at the top of the screen')
+    expect(here).not.toHaveTextContent('three dots')
   })
 
   it('sends a borrower to the portal, not the staff sign-in', async () => {
@@ -82,6 +115,13 @@ describe('Install the app', () => {
     expect(screen.getByRole('region', { name: 'On your phone' })).toHaveTextContent(
       `${window.location.origin}/portal`,
     )
+  })
+
+  it('opens on the page itself, not inside whatever holds the link', async () => {
+    // Inside the top bar it was cut off; inside the sign-in hint it went small and grey.
+    const { container } = render(<InstallLink />)
+    await open()
+    expect(container).not.toContainElement(screen.getByRole('dialog'))
   })
 
   it('closes', async () => {

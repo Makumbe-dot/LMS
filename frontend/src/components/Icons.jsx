@@ -58,6 +58,15 @@ const PATHS = {
   ),
   upload: <path d="M12 15.5V4M7.5 8.5 12 4l4.5 4.5M4 15v3.5A2 2 0 0 0 6 20.5h12a2 2 0 0 0 2-2V15" />,
   download: <path d="M12 4v11.5M7.5 11 12 15.5l4.5-4.5M4 15v3.5A2 2 0 0 0 6 20.5h12a2 2 0 0 0 2-2V15" />,
+  // As an iPhone draws them: Share, and the three dots that hold it in Safari 26.
+  share: <path d="M12 14.5V3.5M8 7l4-3.5L16 7M8.5 10H7a1.5 1.5 0 0 0-1.5 1.5V19A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5v-7.5A1.5 1.5 0 0 0 17 10h-1.5" />,
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1.1" />
+      <circle cx="12" cy="12" r="1.1" />
+      <circle cx="19" cy="12" r="1.1" />
+    </>
+  ),
   inbox: (
     <>
       <path d="M12 3.5v8M8.5 8.5 12 12l3.5-3.5" />

@@ -1357,6 +1357,12 @@ dl.kv > div:last-child > dt, dl.kv > div:last-child > dd { border-bottom: none; 
 .install-part .btn .icon { margin-right: 6px; }
 .install-note { margin-top: 8px !important; font-size: 12.5px; }
 .install-steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; line-height: 1.5; }
+/* a browser button, drawn in the line so the step can be matched to the screen */
+.install-key {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 26px; height: 22px; padding: 0 5px; margin: 0 1px; vertical-align: -5px;
+  border: 1px solid var(--border); border-radius: 7px; background: var(--page); color: var(--text);
+}
 .install-done {
   display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 8px;
   background: var(--good-soft); color: var(--ok); font-weight: 500;

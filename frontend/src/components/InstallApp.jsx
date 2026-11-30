@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
-import { device, install, useInstallStatus } from '../lib/install.js'
+import { device, install, iosBrowser, useInstallStatus } from '../lib/install.js'
 import Icon from './Icons.jsx'
 import Modal from './Modal.jsx'
 
@@ -11,21 +12,60 @@ import Modal from './Modal.jsx'
    Safari on a Mac) it names the steps in the browser's own menu, because that
    is the only way in. Either way it also says how to get the app onto the other
    kind of device: a code to scan from a computer, the address to type from a
-   phone. Inside the installed app the link is not shown at all. */
+   phone. Inside the installed app the link is not shown at all.
 
-const STEPS = {
-  ios: [
+   An iPhone gives a page no way to install itself and no word back when it has
+   been added, so its steps have to match the buttons actually on the screen:
+   they are drawn beside their names, and differ by browser (see iosBrowser). */
+
+/** A browser button as it looks on the phone, set in the line of text. */
+const glyph = (name) => (
+  <span className="install-key">
+    <Icon name={name} size={15} />
+  </span>
+)
+
+const ADD_TO_HOME_SCREEN = (
+  <>
+    Scroll down the list and tap <strong>Add to Home Screen</strong>.
+  </>
+)
+
+const IOS_STEPS = {
+  'safari-26': [
     <>
-      Tap the <strong>Share</strong> button: a square with an arrow pointing up. In Safari it is
-      at the foot of the screen; in Chrome, at the top.
+      Tap the three dots {glyph('more')} beside the address bar, at the foot of the screen, then
+      tap <strong>Share</strong>. If Safari shows a Share button {glyph('share')} there instead,
+      tap that.
     </>,
+    ADD_TO_HOME_SCREEN,
     <>
-      Scroll down the list and tap <strong>Add to Home Screen</strong>.
+      Leave <strong>Open as Web App</strong> switched on and tap <strong>Add</strong>.
     </>,
+  ],
+  safari: [
+    <>
+      Tap the <strong>Share</strong> button {glyph('share')}, a square with an arrow pointing up,
+      at the foot of the screen.
+    </>,
+    ADD_TO_HOME_SCREEN,
     <>
       Tap <strong>Add</strong>.
     </>,
   ],
+  chrome: [
+    <>
+      Tap the <strong>Share</strong> button {glyph('share')}, a square with an arrow pointing up,
+      at the right-hand end of the address bar at the top of the screen.
+    </>,
+    ADD_TO_HOME_SCREEN,
+    <>
+      Tap <strong>Add</strong>.
+    </>,
+  ],
+}
+
+const STEPS = {
   android: [
     <>
       Tap the <strong>⋮</strong> menu at the top of the browser.
@@ -126,6 +166,29 @@ function ThisDevice({ status, kind, mobile, address }) {
     )
   }
 
+  if (kind === 'ios') {
+    const browser = iosBrowser()
+    return (
+      <>
+        <ol className="install-steps">
+          {IOS_STEPS[browser].map((step, i) => (
+            <li key={i}>{step}</li>
+          ))}
+        </ol>
+        {browser === 'safari-26' ? (
+          <p className="muted install-note">
+            If the bar has shrunk to just the address, tap it or scroll up a little to bring its
+            buttons back.
+          </p>
+        ) : null}
+        <p className="muted install-note">
+          The phone does not say when it is done. Look for the Zinmad icon on your home screen,
+          open it from there and sign in once more: the app keeps its own sign-in.
+        </p>
+      </>
+    )
+  }
+
   return (
     <ol className="install-steps">
       {STEPS[kind].map((step, i) => (
@@ -183,7 +246,10 @@ export function InstallDialog({ portal = false, onClose }) {
   const mobile = kind === 'ios' || kind === 'android'
   const address = `${window.location.origin}${portal ? '/portal' : '/'}`
 
-  return (
+  // On the body, wherever the link that opened it sits: the top bar would box the
+  // dialog in (its backdrop-filter holds `position: fixed`), and the sign-in
+  // page's small grey hint text would be passed down to the steps.
+  return createPortal(
     <Modal title="Install the app" onClose={onClose} narrow>
       <p className="install-lead">
         {portal
@@ -210,7 +276,8 @@ export function InstallDialog({ portal = false, onClose }) {
           <OnAPhone address={address} />
         </section>
       )}
-    </Modal>
+    </Modal>,
+    document.body,
   )
 }
 

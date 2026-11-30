@@ -81,6 +81,23 @@ export function device(nav = window.navigator) {
   return 'desktop'
 }
 
+/**
+ * On an iPhone or iPad, whose menus the steps should describe. Apple moved
+ * Share in Safari 26: on a phone it is behind the three dots beside the address
+ * bar, where every earlier Safari had a Share button of its own.
+ *
+ *   safari-26   Safari 26 or later
+ *   safari      an earlier Safari (and any browser that does not say otherwise)
+ *   chrome      Chrome, whose Share button is in the address bar at the top
+ */
+export function iosBrowser(nav = window.navigator) {
+  const ua = nav.userAgent || ''
+  if (/CriOS/.test(ua)) return 'chrome'
+  // Safari freezes the iOS number it reports; its own version is the true one.
+  const version = Number(/Version\/(\d+)/.exec(ua)?.[1])
+  return version >= 26 ? 'safari-26' : 'safari'
+}
+
 export const isBorrowerPage = (pathname) =>
   pathname === '/apply' || pathname === '/portal' || pathname.startsWith('/portal/')
 

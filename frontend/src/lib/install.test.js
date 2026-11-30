@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { chooseApp, device, forgetInstall, install, installStatus } from './install.js'
+import { chooseApp, device, forgetInstall, install, installStatus, iosBrowser } from './install.js'
 
 /** What Chrome sends a page it is willing to install. */
 function browserOffersToInstall(outcome = 'accepted') {
@@ -71,6 +71,19 @@ describe('which steps to show', () => {
     expect(on('Mozilla/5.0 (Android 14; Mobile; rv:144.0) Gecko/144.0 Firefox/144.0')).toBe('android')
     expect(on('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:144.0) Gecko/20100101 Firefox/144.0')).toBe('firefox')
     expect(on('Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0')).toBe('desktop')
+  })
+
+  it('tells an iPhone’s browsers apart, because their Share buttons are in different places', () => {
+    const iphone = (rest) =>
+      iosBrowser({ userAgent: `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}` })
+
+    // Safari 26 still calls the system "18_7": only its own version tells.
+    expect(iphone('Version/26.6.1 Mobile/15E148 Safari/604.1')).toBe('safari-26')
+    expect(iphone('Version/27.0 Mobile/15E148 Safari/604.1')).toBe('safari-26')
+    expect(iphone('Version/18.6 Mobile/15E148 Safari/604.1')).toBe('safari')
+    expect(iphone('CriOS/142.0.7444.77 Mobile/15E148 Safari/604.1')).toBe('chrome')
+    // A browser that gives no version gets the steps every earlier Safari had.
+    expect(iphone('Mobile/15E148')).toBe('safari')
   })
 })
 
