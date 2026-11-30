@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react'
 import { useToast } from '../components/Toast.jsx'
 import { Field, KeyValues, PageHeader } from '../components/ui.jsx'
 import { post, setTokens } from '../lib/api.js'
-import { useAuth } from '../lib/auth.jsx'
-import { humanise } from '../lib/format.js'
+import { rightsLabel, roleLabel, useAuth } from '../lib/auth.jsx'
 import { useOrg } from '../lib/org.jsx'
+import { useApi } from '../lib/useApi.js'
 
 /** "JBSWY3DPEHPK3PXP" -> "JBSW Y3DP EHPK 3PXP", for typing into an app by hand. */
 const grouped = (secret) => secret.replace(/(.{4})/g, '$1 ').trim()
@@ -59,7 +59,10 @@ function TwoFactorCard() {
         }}
       >
         <h3>
-          Two-factor sign-in <span className="tag-ok">On</span>
+          Two-factor sign-in{' '}
+          <span className="badge active" style={{ marginLeft: 6, verticalAlign: 'middle' }}>
+            On
+          </span>
         </h3>
         <p className="muted" style={{ marginTop: 0 }}>
           Signing in takes your password and a code from your authenticator app. Turning it off
@@ -93,7 +96,10 @@ function TwoFactorCard() {
   return (
     <div className="card">
       <h3>
-        Two-factor sign-in <span className="tag-warn">Off</span>
+        Two-factor sign-in{' '}
+        <span className="badge pending" style={{ marginLeft: 6, verticalAlign: 'middle' }}>
+          Off
+        </span>
       </h3>
       {!setup ? (
         <>
@@ -162,6 +168,8 @@ export default function Account() {
   const { user, signOutEverywhere } = useAuth()
   const { orgName, settings } = useOrg()
   const { toast, toastError } = useToast()
+  // The names of the rights, so the profile can say what this user holds.
+  const catalogue = useApi('/api/users/rights').data
   const [form, setForm] = useState({ current_password: '', new_password: '', confirm: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -190,8 +198,8 @@ export default function Account() {
       toast(result.detail)
       setForm({ current_password: '', new_password: '', confirm: '' })
     } catch (err) {
+      // Said once, beside the form, rather than again in a toast.
       setError(err.message)
-      toastError(err)
     } finally {
       setBusy(false)
     }
@@ -201,14 +209,17 @@ export default function Account() {
     <>
       <PageHeader title="My account" />
 
-      <div className="grid cols-2" style={{ alignItems: 'start' }}>
+      <div className="grid cols-2">
         <div className="card">
           <h3>Profile</h3>
           <KeyValues
             items={[
               ['Username', user?.username],
               ['Full name', user?.full_name],
-              ['Role', humanise(user?.role)],
+              ['Access', roleLabel(user)],
+              ...(user?.role === 'admin'
+                ? []
+                : [['Access rights', rightsLabel(user, catalogue)]]),
               ['Branch', user?.branch_name || 'Not assigned'],
               ['Phone', user?.phone || '-'],
               ['Email', user?.email || '-'],
@@ -217,7 +228,7 @@ export default function Account() {
             ]}
           />
           <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
-            Your name, role and branch are maintained by an administrator under Users.
+            Your name, access rights and branch are maintained by an administrator under Users.
           </p>
         </div>
 

@@ -7,6 +7,7 @@ import {
   money,
   num,
   pct,
+  plural,
   setCurrency,
   termShort,
   termUnit,
@@ -116,13 +117,12 @@ describe('today', () => {
 })
 
 describe('humanise', () => {
-  it('turns a snake_case enum into words, leaving the casing to CSS', () => {
-    // Deliberately not capitalised here: these land in .badge and th, both of
-    // which are text-transform: uppercase. Capitalising in JS as well would
-    // fight the stylesheet.
-    expect(humanise('written_off')).toBe('written off')
-    expect(humanise('salary_deduction')).toBe('salary deduction')
-    expect(humanise('active')).toBe('active')
+  it('turns a snake_case enum into words in sentence case', () => {
+    // Table cells and select options show these as they are; only badges and
+    // headers transform their own case, and an initial capital suits both.
+    expect(humanise('written_off')).toBe('Written off')
+    expect(humanise('salary_deduction')).toBe('Salary deduction')
+    expect(humanise('active')).toBe('Active')
   })
 
   it('leaves nothing as nothing', () => {
@@ -143,5 +143,14 @@ describe('term units', () => {
   it('reads a loan with no frequency as monthly, which every older loan is', () => {
     expect(termUnit(undefined)).toBe('months')
     expect(termShort(6, null)).toBe('6m')
+  })
+})
+
+describe('plural', () => {
+  it('says one thing in the singular and any other count in the plural', () => {
+    expect(plural(1, 'loan')).toBe('1 loan')
+    expect(plural(0, 'loan')).toBe('0 loans')
+    expect(plural(2, 'facility', 'facilities')).toBe('2 facilities')
+    expect(plural(1234, 'row')).toBe('1,234 rows')
   })
 })

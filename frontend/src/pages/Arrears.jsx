@@ -5,7 +5,7 @@ import DataTable from '../components/DataTable.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { ExportButtons, ErrorBanner, Loading, PageHeader, Pager } from '../components/ui.jsx'
 import { qs } from '../lib/api.js'
-import { fmt, money } from '../lib/format.js'
+import { fmt, money, plural } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 const PATH = '/api/reports/par'
@@ -27,7 +27,7 @@ export default function Arrears() {
     <>
       <PageHeader
         title="Arrears and portfolio at risk"
-        meta={data ? `${count} loans in arrears, ${money(total)} overdue` : undefined}
+        meta={data ? `${plural(count, 'loan')} in arrears, ${money(total)} overdue` : undefined}
       >
         <button type="button" className="btn" onClick={reload}>
           Refresh
@@ -42,18 +42,29 @@ export default function Arrears() {
         <Loading what="Loading arrears" />
       ) : (
         <>
-        <Pager meta={data} onPage={setPage} noun="loans" />
+        <Pager meta={data} onPage={setPage} noun="loans" counted />
         <DataTable
           caption="Portfolio at risk"
           rows={rows}
           rowKey={(r) => r.loan_id}
           onRowClick={(r) => navigate(`/loans/${r.loan_id}`)}
-          empty="Nothing is in arrears - the whole book is current"
+          empty="Nothing is in arrears: the whole book is current"
           columns={[
             { key: 'loan', header: 'Loan', render: (r) => r.loan_no },
-            { key: 'borrower', header: 'Borrower', render: (r) => r.borrower },
-            { key: 'phone', header: 'Phone', render: (r) => r.phone },
-            { key: 'employer', header: 'Employer', render: (r) => r.employer || '-' },
+            {
+              // Phone and employer under the name, as on the work queue: eleven
+              // columns pushed the outstanding total off a laptop screen.
+              key: 'borrower',
+              header: 'Borrower',
+              render: (r) => (
+                <>
+                  <div>{r.borrower}</div>
+                  <small className="muted">
+                    {[r.phone, r.employer].filter(Boolean).join(' · ') || '-'}
+                  </small>
+                </>
+              ),
+            },
             { key: 'product', header: 'Product', render: (r) => r.product },
             { key: 'days', header: 'Days', num: true, render: (r) => r.days_in_arrears },
             {

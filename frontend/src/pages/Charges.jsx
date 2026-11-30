@@ -6,8 +6,15 @@ import { useToast } from '../components/Toast.jsx'
 import { Check, ErrorBanner, Field, Loading, PageHeader } from '../components/ui.jsx'
 import { del, get, patch, post, put } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { fmt, getCurrency, humanise } from '../lib/format.js'
+import { humanise, money, pct } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
+
+/** The words the edit form uses, so the table says the same. */
+const BASIS = { fixed: 'Fixed amount', percent: 'Percent of principal' }
+const TIMING = { disbursement: 'Deducted at disbursement', manual: 'Raised manually' }
+
+/** "3.00%" of the principal, or "USD 25.00". */
+const chargeValue = (c) => (c.basis === 'percent' ? pct(c.value) : money(c.value))
 
 /** The charges catalogue, and which products carry which charge. */
 export default function Charges() {
@@ -20,7 +27,7 @@ export default function Charges() {
   const [attaching, setAttaching] = useState(null) // { product, attached: [] }
   const [busy, setBusy] = useState(false)
 
-  const isAdmin = can('admin')
+  const canSetup = can('setup')
 
   async function save(values) {
     setBusy(true)
@@ -75,7 +82,7 @@ export default function Charges() {
         title="Charges"
         meta="Fees beside the core pricing, defined once and attached to the products that carry them"
       >
-        {isAdmin ? (
+        {canSetup ? (
           <button type="button" className="btn primary" onClick={() => setEditing('new')}>
             New charge
           </button>
@@ -89,22 +96,18 @@ export default function Charges() {
         <DataTable
           caption="Charges catalogue"
           rows={charges.data || []}
-          onRowClick={isAdmin ? (row) => setEditing(row) : undefined}
+          onRowClick={canSetup ? (row) => setEditing(row) : undefined}
           empty="No charges defined. The admin and credit-life fees on each product are separate."
           columns={[
             { key: 'code', header: 'Code', render: (r) => r.code },
             { key: 'name', header: 'Name', render: (r) => r.name },
-            { key: 'basis', header: 'Basis', render: (r) => humanise(r.basis) },
+            { key: 'basis', header: 'Basis', render: (r) => BASIS[r.basis] || humanise(r.basis) },
+            { key: 'value', header: 'Value', num: true, render: (r) => chargeValue(r) },
             {
-              key: 'value',
-              header: 'Value',
-              num: true,
-              render: (r) =>
-                r.basis === 'percent'
-                  ? `${Number(r.value)}%`
-                  : `${getCurrency()} ${fmt(r.value)}`,
+              key: 'timing',
+              header: 'Raised',
+              render: (r) => TIMING[r.timing] || humanise(r.timing),
             },
-            { key: 'timing', header: 'Raised', render: (r) => humanise(r.timing) },
             { key: 'description', header: 'What it covers', render: (r) => r.description || '' },
             {
               key: 'active',
@@ -120,7 +123,7 @@ export default function Charges() {
               key: 'actions',
               header: '',
               render: (r) =>
-                isAdmin ? (
+                canSetup ? (
                   <button
                     type="button"
                     className="btn small"
@@ -150,38 +153,42 @@ export default function Charges() {
           A charge attached here is quoted and deducted at disbursement, on top of the product's
           own admin and credit-life fees.
         </p>
-        <DataTable
-          caption="Products"
-          rows={products.data || []}
-          onRowClick={isAdmin ? (row) => openAttach(row) : undefined}
-          empty="No products"
-          columns={[
-            { key: 'code', header: 'Code', render: (r) => r.code },
-            { key: 'name', header: 'Product', render: (r) => r.name },
-            {
-              key: 'fees',
-              header: 'Built-in fees',
-              render: (r) => `${Number(r.admin_fee_pct)}% admin, ${Number(r.insurance_fee_pct)}% credit life`,
-            },
-            {
-              key: 'actions',
-              header: '',
-              render: (r) =>
-                isAdmin ? (
-                  <button
-                    type="button"
-                    className="btn small"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      openAttach(r)
-                    }}
-                  >
-                    Set charges
-                  </button>
-                ) : null,
-            },
-          ]}
-        />
+        <ErrorBanner error={products.error} onRetry={products.reload} />
+        {products.loading && !products.data ? <Loading what="Loading products" /> : null}
+        {products.data ? (
+          <DataTable
+            caption="Products"
+            rows={products.data}
+            onRowClick={canSetup ? (row) => openAttach(row) : undefined}
+            empty="No products"
+            columns={[
+              { key: 'code', header: 'Code', render: (r) => r.code },
+              { key: 'name', header: 'Product', render: (r) => r.name },
+              {
+                key: 'fees',
+                header: 'Built-in fees',
+                render: (r) => `${pct(r.admin_fee_pct)} admin, ${pct(r.insurance_fee_pct)} credit life`,
+              },
+              {
+                key: 'actions',
+                header: '',
+                render: (r) =>
+                  canSetup ? (
+                    <button
+                      type="button"
+                      className="btn small"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        openAttach(r)
+                      }}
+                    >
+                      Set charges
+                    </button>
+                  ) : null,
+              },
+            ]}
+          />
+        ) : null}
       </div>
 
       {editing ? (
@@ -207,8 +214,11 @@ export default function Charges() {
               name="basis"
               defaultValue={charge?.basis || 'fixed'}
             >
-              <option value="fixed">Fixed amount</option>
-              <option value="percent">Percent of principal</option>
+              {Object.entries(BASIS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
             </Field>
             <Field
               label="Value"
@@ -226,8 +236,11 @@ export default function Charges() {
               name="timing"
               defaultValue={charge?.timing || 'disbursement'}
             >
-              <option value="disbursement">Deducted at disbursement</option>
-              <option value="manual">Raised manually</option>
+              {Object.entries(TIMING).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
             </Field>
           </div>
           <Field
@@ -258,9 +271,7 @@ export default function Charges() {
             .map((c) => (
               <Check
                 key={c.id}
-                label={`${c.code} — ${c.name} (${
-                  c.basis === 'percent' ? `${Number(c.value)}%` : `${getCurrency()} ${fmt(c.value)}`
-                })`}
+                label={`${c.code} — ${c.name} (${chargeValue(c)})`}
                 checked={attaching.attached.includes(c.id)}
                 onChange={(e) =>
                   setAttaching((current) => ({

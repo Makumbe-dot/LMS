@@ -2,14 +2,22 @@
 
     python scripts/make_brand_assets.py [path/to/logo.jpg]
 
-The logo arrives as one square JPEG on a white ground. The app needs it in four
-shapes, and all four are cropped from that one file so they cannot drift apart:
+The logo arrives as one square JPEG on a white ground. The app needs it in
+several shapes, and all are cropped from that one file so they cannot drift apart:
 
     frontend/src/brand/zinmad-logo.png   the whole logo, for the sign-in card
     frontend/src/brand/zinmad-mark.png   the ZM monogram and its swoosh, for the sidebar
     frontend/src/brand/favicon.png       the monogram on a white tile, for the browser tab
     backend/branding/zinmad-mark.png     the monogram on white, for PDF statements and
                                          the loan agreement (settings.STATEMENT_LOGO)
+
+and, for the system installed as an app (frontend/vite-app-manifest.js):
+
+    frontend/src/brand/app-icon-192.png            the tile again, for a desktop,
+    frontend/src/brand/app-icon-512.png            a taskbar and a Start menu
+    frontend/src/brand/app-icon-maskable-512.png   white to the edges, for Android,
+                                                   which cuts its own shape out of it
+    frontend/src/brand/apple-touch-icon.png        white to the edges, for an iPhone
 
 The favicon lives in src/, not public/: Django serves only the build's hashed
 assets/ folder, so index.html links it as a source file and Vite puts it there.
@@ -68,6 +76,15 @@ def on_white(image: Image.Image, size: tuple[int, int], pad: int) -> Image.Image
     return ground
 
 
+def tile(image: Image.Image, size: int, pad: int, radius: int) -> Image.Image:
+    """The artwork on a white square with rounded corners; outside them, nothing."""
+    out = on_white(image, (size, size), pad).convert("RGBA")
+    corners = Image.new("L", out.size, 0)
+    ImageDraw.Draw(corners).rounded_rectangle((0, 0, size - 1, size - 1), radius, fill=255)
+    out.putalpha(corners)
+    return out
+
+
 def main() -> None:
     source = Path(sys.argv[1]) if len(sys.argv) > 1 else SOURCE
     original = Image.open(source).convert("RGB")
@@ -81,18 +98,23 @@ def main() -> None:
     mark = lift_white(original.crop(MARK))
     brand = ROOT / "frontend" / "src" / "brand"
 
-    # The browser-tab tile gets rounded corners; a square white block looks pasted on.
-    tile = on_white(mark, (96, 96), 7).convert("RGBA")
-    corners = Image.new("L", tile.size, 0)
-    ImageDraw.Draw(corners).rounded_rectangle((0, 0, tile.width - 1, tile.height - 1), 20, fill=255)
-    tile.putalpha(corners)
-
     outputs = {
         brand / "zinmad-logo.png": fit(whole, 640),
         brand / "zinmad-mark.png": fit(mark, 360),
-        brand / "favicon.png": tile,
+        # The browser-tab tile gets rounded corners; a square white block looks pasted on.
+        brand / "favicon.png": tile(mark, 96, pad=7, radius=20),
         ROOT / "backend" / "branding" / "zinmad-mark.png": on_white(
             mark, (round(240 * mark.width / mark.height), 240), 0),
+        # The installed app's icon: the same tile, with a little more air at this size.
+        brand / "app-icon-192.png": tile(mark, 192, pad=20, radius=42),
+        brand / "app-icon-512.png": tile(mark, 512, pad=54, radius=112),
+        # Android cuts a circle, a squircle or a teardrop out of this one, and only
+        # promises to keep the middle: a circle four fifths of the width. The
+        # monogram is 1.7 times as wide as it is tall, so at 344px across its
+        # corners stay inside that circle (410px) with room to spare.
+        brand / "app-icon-maskable-512.png": on_white(mark, (512, 512), 84),
+        # An iPhone rounds the corners itself, and paints any transparency black.
+        brand / "apple-touch-icon.png": on_white(mark, (180, 180), 20),
     }
 
     for path, image in outputs.items():

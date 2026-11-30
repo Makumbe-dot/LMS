@@ -25,43 +25,38 @@ export default function DataTable({
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 ? (
-            <tr>
-              <td className="empty" colSpan={columns.length}>
-                {empty}
-              </td>
-            </tr>
-          ) : (
-            rows.map((row, index) => (
-              <tr
-                key={rowKey(row, index)}
-                className={onRowClick ? 'clickable' : undefined}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-                tabIndex={onRowClick ? 0 : undefined}
-                onKeyDown={
-                  onRowClick
-                    ? (event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault()
-                          onRowClick(row)
-                        }
+          {rows.map((row, index) => (
+            <tr
+              key={rowKey(row, index)}
+              className={onRowClick ? 'clickable' : undefined}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              tabIndex={onRowClick ? 0 : undefined}
+              onKeyDown={
+                onRowClick
+                  ? (event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        onRowClick(row)
                       }
-                    : undefined
-                }
-              >
-                {columns.map((col) => (
-                  <td
-                    key={col.key}
-                    className={[col.num && 'num', col.wrap && 'wrap'].filter(Boolean).join(' ') || undefined}
-                  >
-                    {col.render(row)}
-                  </td>
-                ))}
-              </tr>
-            ))
-          )}
+                    }
+                  : undefined
+              }
+            >
+              {columns.map((col) => (
+                <td
+                  key={col.key}
+                  className={[col.num && 'num', col.wrap && 'wrap'].filter(Boolean).join(' ') || undefined}
+                >
+                  {col.render(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
         </tbody>
       </table>
+      {/* Outside the table, so on a phone it centres on the screen and not on a
+          table wider than it (see .table-empty). */}
+      {rows.length === 0 ? <p className="table-empty">{empty}</p> : null}
     </div>
   )
 }

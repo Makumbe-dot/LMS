@@ -1,5 +1,5 @@
 """Portfolio reports. Every listing report also serves CSV via ?fmt=csv."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -11,8 +11,8 @@ from rest_framework.response import Response
 
 from ..audit import audit
 from ..exceptions import BusinessRuleError
-from ..models import AuditLog, Notification, NotificationStatus
-from ..permissions import IsAdmin, IsOfficer, IsTeller
+from ..models import SECRET_KINDS, AuditLog, Loan, Notification
+from ..permissions import CanCash, CanMessages, CanSupervise, IsAdmin
 from ..serializers import (
     NOTIFICATION_STATUS_CHOICES,
     TXN_TYPE_CHOICES,
@@ -28,6 +28,7 @@ from ..services import loanbook
 from ..services import notifications as notify
 from ..services import reports as rpt
 from ..services.amortisation import add_months
+from ..services.fx import to_base
 from ..services.penalties import accrue_penalties
 from .helpers import table_response, wants_table, paginate, paginate_list, parse_date, parse_int
 
@@ -59,9 +60,15 @@ def par(request):
         return table_response(request, rows, "portfolio_at_risk")
     if "page" not in request.query_params:
         return Response(rows)
+    # In the organisation's currency, each loan at its booked rate, as the page
+    # shows them: a ZWG loan's figures are not dollars.
+    rates = dict(Loan.objects.filter(id__in=[r["loan_id"] for r in rows])
+                 .values_list("id", "fx_rate"))
     return Response(paginate_list(request, rows, extra={
-        "arrears_total": sum((r["arrears_amount"] for r in rows), Decimal("0")),
-        "principal_total": sum((r["principal_outstanding"] for r in rows), Decimal("0")),
+        "arrears_total": sum((to_base(r["arrears_amount"], rates.get(r["loan_id"]))
+                              for r in rows), Decimal("0")),
+        "principal_total": sum((to_base(r["principal_outstanding"], rates.get(r["loan_id"]))
+                                for r in rows), Decimal("0")),
     }))
 
 
@@ -74,7 +81,9 @@ def arrears_ageing(request):
 @api_view(["GET"])
 def collections_due(request):
     start = parse_date(request, "start", date.today().replace(day=1))
-    end = parse_date(request, "end", add_months(start, 1))
+    # The day before the same date next month: the end is inclusive, and the 1st
+    # of next month belongs to next month's schedule, not to this one as well.
+    end = parse_date(request, "end", add_months(start, 1) - timedelta(days=1))
     if end < start:
         raise BusinessRuleError("end must be on or after start")
     rows = rpt.collections_due(start, end)
@@ -100,7 +109,7 @@ def transactions(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanSupervise])
 def run_penalties(request):
     """End-of-day job: accrue late-payment penalties across all active loans."""
     as_of = parse_date(request, "as_of")
@@ -173,7 +182,9 @@ def branch_performance(request):
 def payroll(request):
     """The deduction schedule to send an employer for a pay period."""
     start = parse_date(request, "start", date.today().replace(day=1))
-    end = parse_date(request, "end", add_months(start, 1))
+    # The day before the same date next month: the end is inclusive, and the 1st
+    # of next month belongs to next month's schedule, not to this one as well.
+    end = parse_date(request, "end", add_months(start, 1) - timedelta(days=1))
     if end < start:
         raise BusinessRuleError("end must be on or after start")
     rows = rpt.payroll_deduction(start, end, request.query_params.get("employer"),
@@ -204,7 +215,9 @@ def notifications(request):
         qs = qs.filter(kind=kind)
     term = request.query_params.get("q")
     if term:
-        qs = qs.filter(Q(to_address__icontains=term) | Q(body__icontains=term)
+        # A code's text is never searchable: searching digits would find it.
+        qs = qs.filter(Q(to_address__icontains=term)
+                       | (Q(body__icontains=term) & ~Q(kind__in=SECRET_KINDS))
                        | Q(borrower__first_name__icontains=term)
                        | Q(borrower__last_name__icontains=term))
 
@@ -212,13 +225,13 @@ def notifications(request):
         rows = [{"id": n.id, "scheduled_for": n.scheduled_for, "channel": n.channel,
                  "to": n.to_address, "borrower": n.borrower.full_name,
                  "loan_no": n.loan.loan_no if n.loan_id else "", "kind": n.kind,
-                 "status": n.status, "message": n.body} for n in qs[:5000]]
+                 "status": n.status, "message": n.shown_body} for n in qs[:5000]]
         return table_response(request, rows, "notifications")
     return Response(paginate(request, qs, NotificationSerializer, default_size=50))
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanMessages])
 def generate_notifications(request):
     """Queue instalment reminders and arrears notices across the active book."""
     as_of = parse_date(request, "as_of")
@@ -229,7 +242,7 @@ def generate_notifications(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanMessages])
 def send_notifications(request):
     """Deliver queued messages through the configured gateway.
 
@@ -246,7 +259,7 @@ def send_notifications(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanMessages])
 def mark_notifications_sent(request):
     """Mark messages sent WITHOUT delivering them.
 
@@ -277,7 +290,7 @@ def message_gateway(request):
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanMessages])
 def cancel_notifications(request):
     body = NotificationActionSerializer(data=request.data)
     body.is_valid(raise_exception=True)
@@ -292,7 +305,7 @@ def cancel_notifications(request):
 
 # ---------------------------------------------------------------- bulk import
 @api_view(["POST"])
-@permission_classes([IsTeller])
+@permission_classes([CanCash])
 @parser_classes([MultiPartParser, FormParser])
 def bulk_repayments(request):
     """Validate, and optionally post, a CSV of repayments.
@@ -338,14 +351,38 @@ def spreadsheet(request, kind: str):
     fmt = request.query_params.get("fmt")
     if fmt == "xlsx":
         org = OrganisationSetting.load()
-        note = [f"{org.name} · as at {date.today().isoformat()} · amounts in {org.currency}"]
+        note = [f"{org.name} · as at {date.today().isoformat()} · amounts in {org.currency} "
+                "unless the row's currency says otherwise"]
         return xlsx_response([Sheet(title, rows, title, note)], file_name)
     if fmt == "csv":
         return table_response(request, rows, file_name)
     # JSON turns Decimal into a float, so say which columns are money for the screen.
     money = sorted({k for row in rows for k, v in row.items() if isinstance(v, Decimal)})
-    return Response(paginate_list(request, rows, default_size=100,
-                                  extra={"title": title, "money_columns": money}))
+    total_rows = len(rows)
+    search = (request.query_params.get("search") or "").strip().lower()
+    if search:
+        rows = [row for row in rows
+                if any(search in str(v).lower() for v in row.values() if v is not None)]
+    body = paginate_list(request, rows, default_size=100,
+                         extra={"title": title, "money_columns": money, "total_rows": total_rows})
+    body["results"] = _with_record_ids(body["results"])
+    return Response(body)
+
+
+def _with_record_ids(rows: list[dict]) -> list[dict]:
+    """The screen opens the member or loan a row is about, so each row on the page
+    gets their ids. Only here: the Excel and CSV files keep to the numbers people
+    read (member no., loan no.)."""
+    from ..models import Borrower, Loan
+
+    members = {r["member_no"] for r in rows if r.get("member_no")}
+    loans = {r["loan_no"] for r in rows if r.get("loan_no")}
+    borrower_ids = (dict(Borrower.objects.filter(borrower_no__in=members)
+                         .values_list("borrower_no", "id")) if members else {})
+    loan_ids = (dict(Loan.objects.filter(loan_no__in=loans).values_list("loan_no", "id"))
+                if loans else {})
+    return [{**r, "borrower_id": borrower_ids.get(r.get("member_no")),
+             "loan_id": loan_ids.get(r.get("loan_no"))} for r in rows]
 
 
 @api_view(["GET"])

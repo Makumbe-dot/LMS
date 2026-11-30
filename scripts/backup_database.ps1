@@ -100,7 +100,9 @@ if ((Test-Path $MediaPath) -and (Get-ChildItem $MediaPath -Recurse -File -ErrorA
         Compress-Archive -Path (Join-Path $MediaPath '*') -DestinationPath $mediaZip -Force
         Write-Host "Wrote $mediaZip" -ForegroundColor Green
     } catch {
-        Write-Host "Could not archive $MediaPath : $_" -ForegroundColor Yellow
+        # Not a warning: the documents would then exist only on this disk while the
+        # nightly log reported a good backup.
+        throw "Could not archive the borrower documents in $MediaPath : $_"
     }
 } else {
     Write-Host "No borrower documents at $MediaPath; nothing to copy." -ForegroundColor Yellow

@@ -102,7 +102,10 @@ def validate(rows: list[dict]) -> dict:
 
         loan = _loan_for(result["loan_no"]) if result["loan_no"] else None
         try:
-            amount = q(Decimal(result["amount"].replace(",", "")))
+            amount = Decimal(result["amount"].replace(",", ""))
+            # NaN and Infinity parse, then raise on comparison; and the columns
+            # hold twelve digits.
+            amount = q(amount) if amount.is_finite() and abs(amount) < Decimal("1e12") else None
         except (InvalidOperation, AttributeError, ValueError):
             amount = None
 

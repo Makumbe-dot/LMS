@@ -40,7 +40,6 @@ from django.utils import timezone
 from ..exceptions import BusinessRuleError
 from ..models import (
     ECLStage,
-    JournalEntry,
     Loan,
     LoanStatus,
     OrganisationSetting,
@@ -396,7 +395,8 @@ def release_on_write_off(loan: Loan, user: User | None = None,
         strict=False)
 
     loan.provision_held = ZERO
-    loan.save(update_fields=["provision_held"])
+    loan.provision_released = amount
+    loan.save(update_fields=["provision_held", "provision_released"])
     return amount
 
 
@@ -437,9 +437,27 @@ def _repost_runs() -> dict:
             run.save(update_fields=["journal_entry"])
             reposted += 1
 
-    # A write-off release also stands behind no Transaction. Any loan that is off
-    # the book and still carries a provision is swept by the next run, so there is
-    # nothing to repost here beyond the runs themselves.
+    # A write-off release also stands behind no Transaction. Its loan's provision
+    # is already zero, so no later run sweeps it either: without this, 1900 stays
+    # short by every release after a Rebuild, and is a control account no manual
+    # journal may correct.
+    from ..models import JournalEntry, Transaction, TxnType
+
+    released = (Loan.objects.filter(status=LoanStatus.WRITTEN_OFF, provision_released__gt=0)
+                .exclude(id__in=JournalEntry.objects.filter(source="provision_rel")
+                         .exclude(loan=None).values("loan_id")))
+    for loan in released:
+        written_off = (Transaction.objects.filter(loan=loan, txn_type=TxnType.WRITE_OFF)
+                       .order_by("-id").values_list("txn_date", flat=True).first())
+        amount = q(loan.provision_released)
+        entry = ledger.post_manual_entry(
+            [(PROVISION, amount, ZERO, f"Provision released on write-off of {loan.loan_no}"),
+             (IMPAIRMENT, ZERO, amount, "Release of the expected credit loss provision")],
+            written_off or date.today(),
+            f"Re-posted: provision released on write-off of {loan.loan_no}",
+            source="provision_rel", loan=loan, branch_id=loan.branch_id, strict=False)
+        if entry:
+            reposted += 1
     return {"reposted": reposted}
 
 

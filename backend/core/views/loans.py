@@ -11,6 +11,7 @@ from rest_framework.renderers import StaticHTMLRenderer
 from rest_framework.response import Response
 
 from ..audit import audit
+from ..client import client_ip
 from ..documents import logo_data_uri
 from ..exceptions import NotFound
 from ..models import (
@@ -24,7 +25,16 @@ from ..models import (
     OrganisationSetting,
     Transaction,
 )
-from ..permissions import IsAdmin, IsOfficer, IsTeller
+from ..permissions import (
+    CanApprove,
+    CanCash,
+    CanCollections,
+    CanDisburse,
+    CanLoans,
+    CanRestructure,
+    CanReverse,
+    CanSupervise,
+)
 from ..serializers import (
     RATE_METHOD_CHOICES,
     STATUS_CHOICES,
@@ -51,11 +61,12 @@ from ..serializers import (
     WaiverSerializer,
 )
 from ..services import arrears as arrears_svc
+from ..services import fx, payouts
 from ..services import charges as chg
 from ..services import loans as svc
 from ..services import repayments as rep
-from ..services import workdays
-from ..services.notifications import queue_receipt
+from ..services import signatures, workdays
+from ..services.notifications import queue_receipt, queue_welcome
 from ..services.penalties import accrue_penalties
 from ..services.reports import loan_statement
 from .helpers import (
@@ -92,7 +103,7 @@ def loans(request):
         # list serializer renders no schedule. officer and branch ARE selected —
         # LoanSerializer renders both names, so without them the list ran two extra
         # queries per row.
-        qs = Loan.objects.select_related("borrower", "product", "officer", "branch")
+        qs = Loan.objects.select_related("borrower", "product", "officer", "collector", "branch")
         status_filter = request.query_params.get("status")
         if status_filter:
             if status_filter not in STATUS_CHOICES:
@@ -127,8 +138,8 @@ def loans(request):
                                  LoanSerializer, transform=arrears_from_annotation))
 
     # POST - capture an application
-    if not IsOfficer().has_permission(request, None):
-        return Response({"detail": IsOfficer.message}, status=status.HTTP_403_FORBIDDEN)
+    if not CanLoans().has_permission(request, None):
+        return Response({"detail": CanLoans.message}, status=status.HTTP_403_FORBIDDEN)
     data = _validated(LoanApplySerializer, request)
     borrower = Borrower.objects.filter(pk=data["borrower_id"]).first()
     product = LoanProduct.objects.filter(pk=data["product_id"]).first()
@@ -183,46 +194,48 @@ def statement(request, loan_id: int):
 
 # ---------------------------------------------------------------- decisions
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanApprove])
 def approve(request, loan_id: int):
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         svc.approve(loan, request.user)
         audit(request.user, "approve", "loan", loan.id, loan.loan_no)
     return loan_response(loan_id)
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanApprove])
 def reject(request, loan_id: int):
     data = _validated(LoanDecisionSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         svc.reject(loan, request.user, data.get("reason"))
         audit(request.user, "reject", "loan", loan.id, f"{loan.loan_no}: {data.get('reason')}")
     return loan_response(loan_id)
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanDisburse])
 def disburse(request, loan_id: int):
     data = _validated(LoanDisburseSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         svc.disburse(loan, request.user, data.get("disbursement_date"),
                      data.get("first_instalment_date"), data["method"], data.get("reference"))
         audit(request.user, "disburse", "loan", loan.id,
               f"{loan.loan_no} {loan.principal} on {loan.disbursement_date}")
+        queue_welcome(loan)
+        payouts.create_for(loan, data["method"], request.user)
     return detail_response(loan_id)
 
 
 # ---------------------------------------------------------------- money
 @api_view(["POST"])
-@permission_classes([IsTeller])
+@permission_classes([CanCash])
 def repayments(request, loan_id: int):
     data = _validated(RepaymentSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         txn = rep.post_repayment(loan, request.user, data["amount"], data.get("txn_date"),
                                  data["method"], data.get("reference"), data.get("narration"))
         audit(request.user, "repayment", "loan", loan.id,
@@ -240,11 +253,11 @@ def settlement_quote(request, loan_id: int):
 
 
 @api_view(["POST"])
-@permission_classes([IsTeller])
+@permission_classes([CanCash])
 def settle(request, loan_id: int):
     data = _validated(SettleSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         result = svc.settle_early(loan, request.user, data.get("amount"), data.get("txn_date"),
                                   data["method"], data.get("reference"), data.get("narration"))
         audit(request.user, "settle_early", "loan", loan.id,
@@ -256,12 +269,12 @@ def settle(request, loan_id: int):
 
 
 @api_view(["POST"])
-@permission_classes([IsTeller])
+@permission_classes([CanCash])
 def recovery(request, loan_id: int):
     """Money collected on a loan that was already written off."""
     data = _validated(RecoverySerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         txn = svc.record_recovery(loan, request.user, data["amount"], data.get("txn_date"),
                                   data["method"], data.get("reference"), data.get("narration"))
         audit(request.user, "recovery", "loan", loan.id, f"{loan.loan_no} {txn.amount}")
@@ -282,7 +295,7 @@ def top_up_quote(request, loan_id: int):
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanLoans])
 def top_up(request, loan_id: int):
     """Capture a top-up application. The old loan is settled on disbursement."""
     data = _validated(TopUpRequestSerializer, request)
@@ -290,7 +303,7 @@ def top_up(request, loan_id: int):
     if not product:
         raise NotFound("Product not found")
     with transaction.atomic():
-        old = get_loan_or_404(loan_id)
+        old = get_loan_or_404(loan_id, lock=True)
         new = svc.apply_top_up(old, product, data["principal"], data["term_months"],
                                data.get("purpose"), request.user, data.get("application_date"))
         audit(request.user, "top_up", "loan", new.id,
@@ -302,12 +315,12 @@ def top_up(request, loan_id: int):
 
 # ---------------------------------------------------------------- charges
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanLoans])
 def raise_charge(request, loan_id: int):
     """Raise a one-off charge against a loan, settled at the counter."""
     data = _validated(ManualChargeSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         catalogue_charge = None
         name = data.get("name")
         amount = data.get("amount")
@@ -334,7 +347,11 @@ def raise_charge(request, loan_id: int):
 @renderer_classes([StaticHTMLRenderer])
 def agreement(request, loan_id: int):
     """The printable loan agreement. The client fetches it and opens it for printing."""
-    loan = get_loan_or_404(loan_id)
+    return Response(agreement_html(get_loan_or_404(loan_id)))
+
+
+def agreement_html(loan) -> str:
+    """The agreement as HTML: for staff here, and for the borrower in the portal."""
     config = OrganisationSetting.load()
     rows = svc.sched(loan)
     apr = loan.apr_pct
@@ -347,11 +364,9 @@ def agreement(request, loan_id: int):
         } for r in rows]
     else:
         # Not yet disbursed: show the schedule the borrower is being offered.
-        preview = svc.quote(loan.product, loan.principal, loan.term_months,
-                            loan.application_date, loan.borrower)
-        schedule = preview["schedule"]
+        schedule, offered_apr = svc.offered_schedule(loan)
         if apr is None:
-            apr = preview["apr_pct"]
+            apr = offered_apr
 
     # The day the monthly instalment falls on: the first instalment's day when there
     # is one, since an officer may have set it off the borrower's payday.
@@ -360,12 +375,13 @@ def agreement(request, loan_id: int):
     suffix = ("th" if 11 <= payday % 100 <= 13
               else {1: "st", 2: "nd", 3: "rd"}.get(payday % 10, "th"))
 
-    html = render_to_string("core/loan_agreement.html", {
+    return render_to_string("core/loan_agreement.html", {
         "loan": loan,
         "borrower": loan.borrower,
         "org": config,
         "logo": logo_data_uri(),
-        "currency": config.currency,
+        # The loan's own: a ZWG loan's agreement is not written in dollars.
+        "currency": fx.normalise(loan.currency) or fx.base_currency(),
         "today": date.today(),
         "rate_method": "reducing balance" if loan.rate_method == "reducing" else "flat rate",
         "total_repayable": loan.principal + loan.total_interest,
@@ -382,18 +398,45 @@ def agreement(request, loan_id: int):
         "term_unit": svc.TERM_UNITS.get(loan.repayment_frequency, "instalments"),
         "first_due": first_due,
         "closed_days": bool(workdays.load()),
+        "signature": signatures.current(loan),
     })
-    return Response(html)
+
+
+@api_view(["GET"])
+def signature(request, loan_id: int):
+    """Whether the borrower has signed this loan's current terms."""
+    return Response(signatures.state(get_loan_or_404(loan_id)))
+
+
+@api_view(["POST"])
+@permission_classes([CanLoans])
+def signature_code(request, loan_id: int):
+    """Text the borrower a code to sign with."""
+    loan = get_loan_or_404(loan_id)
+    sent = signatures.send_code(loan, request.user, "counter")
+    return Response({**signatures.state(loan), "sent_to": sent.phone},
+                    status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+@permission_classes([CanLoans])
+def signature_verify(request, loan_id: int):
+    """The borrower, at the counter, enters the code they were sent."""
+    loan = get_loan_or_404(loan_id)
+    signatures.verify(loan, request.data.get("code"), channel="counter",
+                      witnessed_by=request.user, ip=client_ip(request),
+                      user_agent=request.headers.get("User-Agent"))
+    return Response(signatures.state(loan))
 
 
 # ---------------------------------------------------------------- guarantors
 @api_view(["PUT"])
-@permission_classes([IsOfficer])
+@permission_classes([CanLoans])
 def guarantors(request, loan_id: int):
     """Set which of the borrower's guarantors stand behind this loan."""
     data = _validated(LoanGuarantorsSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         chosen = svc.set_guarantors(loan, data["guarantor_ids"])
         audit(request.user, "set_guarantors", "loan", loan.id,
               f"{loan.loan_no}: {', '.join(g.full_name for g in chosen) or 'none'}")
@@ -407,8 +450,8 @@ def collateral(request, loan_id: int):
     if request.method == "GET":
         return Response(CollateralSerializer(loan.collateral.all(), many=True).data)
 
-    if not IsOfficer().has_permission(request, None):
-        return Response({"detail": IsOfficer.message}, status=status.HTTP_403_FORBIDDEN)
+    if not CanLoans().has_permission(request, None):
+        return Response({"detail": CanLoans.message}, status=status.HTTP_403_FORBIDDEN)
     body = CollateralSerializer(data=request.data)
     body.is_valid(raise_exception=True)
     with transaction.atomic():
@@ -420,7 +463,7 @@ def collateral(request, loan_id: int):
 
 
 @api_view(["PATCH", "DELETE"])
-@permission_classes([IsOfficer])
+@permission_classes([CanLoans])
 def collateral_detail(request, loan_id: int, collateral_id: int):
     item = Collateral.objects.filter(pk=collateral_id, loan_id=loan_id).first()
     if item is None:
@@ -448,8 +491,8 @@ def notes(request, loan_id: int):
     if request.method == "GET":
         return Response(LoanNoteSerializer(loan.notes.all(), many=True).data)
 
-    if not IsTeller().has_permission(request, None):
-        return Response({"detail": IsTeller.message}, status=status.HTTP_403_FORBIDDEN)
+    if not CanCollections().has_permission(request, None):
+        return Response({"detail": CanCollections.message}, status=status.HTTP_403_FORBIDDEN)
     body = LoanNoteSerializer(data=request.data)
     body.is_valid(raise_exception=True)
     with transaction.atomic():
@@ -459,7 +502,7 @@ def notes(request, loan_id: int):
 
 
 @api_view(["PATCH", "DELETE"])
-@permission_classes([IsTeller])
+@permission_classes([CanCollections])
 def note_detail(request, loan_id: int, note_id: int):
     note = LoanNote.objects.filter(pk=note_id, loan_id=loan_id).first()
     if note is None:
@@ -479,11 +522,11 @@ def note_detail(request, loan_id: int, note_id: int):
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanReverse])
 def reverse(request, loan_id: int, txn_id: int):
     data = _validated(NarrationSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         txn = Transaction.objects.filter(pk=txn_id, loan_id=loan.id).first()
         if txn is None:
             raise NotFound("Transaction not found")
@@ -494,11 +537,11 @@ def reverse(request, loan_id: int, txn_id: int):
 
 
 @api_view(["POST"])
-@permission_classes([IsAdmin])
+@permission_classes([CanRestructure])
 def waive_penalties(request, loan_id: int):
     data = _validated(WaiverSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         txn = rep.waive_penalties(loan, request.user, data["amount"], data["narration"])
         audit(request.user, "waive", "loan", loan.id,
               f"{loan.loan_no} {data['amount']}: {data['narration']}")
@@ -506,11 +549,11 @@ def waive_penalties(request, loan_id: int):
 
 
 @api_view(["POST"])
-@permission_classes([IsAdmin])
+@permission_classes([CanRestructure])
 def write_off(request, loan_id: int):
     data = _validated(NarrationSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         svc.write_off(loan, request.user, data["narration"])
         audit(request.user, "write_off", "loan", loan.id,
               f"{loan.loan_no}: {data['narration']}")
@@ -518,11 +561,11 @@ def write_off(request, loan_id: int):
 
 
 @api_view(["POST"])
-@permission_classes([IsAdmin])
+@permission_classes([CanRestructure])
 def reschedule(request, loan_id: int):
     data = _validated(RescheduleSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         svc.reschedule(loan, request.user, data["new_term_months"],
                        data.get("new_interest_rate_pct"), data.get("first_instalment_date"),
                        data.get("narration") or "Loan rescheduled")
@@ -532,11 +575,11 @@ def reschedule(request, loan_id: int):
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanSupervise])
 def accrue_one(request, loan_id: int):
     as_of = parse_date(request, "as_of")
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         result = accrue_penalties(as_of, loan)
         audit(request.user, "accrue_penalties", "loan", loan.id, str(result))
     return Response(result)

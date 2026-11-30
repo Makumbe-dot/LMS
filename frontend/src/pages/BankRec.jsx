@@ -97,7 +97,7 @@ function CandidatesModal({ line, busy, onClose, onMatch }) {
   )
 }
 
-function StatementView({ id, isAdmin, onBack }) {
+function StatementView({ id, canAccount, onBack }) {
   const { toast, toastError } = useToast()
   const statement = useApi(`/api/bank-statements/${id}`)
   const outstanding = useApi(`/api/bank-statements/${id}/outstanding`)
@@ -141,7 +141,7 @@ function StatementView({ id, isAdmin, onBack }) {
         <button type="button" className="btn" onClick={onBack}>
           All statements
         </button>
-        {isAdmin ? (
+        {canAccount ? (
           <>
             <button
               type="button"
@@ -172,7 +172,7 @@ function StatementView({ id, isAdmin, onBack }) {
         <Kpi
           label="Not in the books"
           value={sum.unmatched}
-          sub={sum.unmatched ? `${money(sum.unmatched_amount)} net` : 'none'}
+          sub={sum.unmatched ? `${money(sum.unmatched_amount)} net` : 'every line is matched or set aside'}
         />
         <Kpi
           label="Status"
@@ -211,7 +211,7 @@ function StatementView({ id, isAdmin, onBack }) {
               key: 'actions',
               header: '',
               render: (l) =>
-                !isAdmin ? null : l.status === 'unmatched' ? (
+                !canAccount ? null : l.status === 'unmatched' ? (
                   <div className="row" style={{ gap: 6 }}>
                     <button type="button" className="btn small" onClick={() => setAction({ kind: 'match', line: l })}>
                       Find a match
@@ -245,20 +245,23 @@ function StatementView({ id, isAdmin, onBack }) {
           statement period that no line has matched: payments the bank has not shown yet, or
           postings made to the wrong channel. Cash never appears here — it goes through the tills.
         </p>
-        <ErrorBanner error={outstanding.error} />
-        <DataTable
-          caption="Outstanding book entries"
-          rows={outstanding.data || []}
-          empty="Everything in the books for this period is on the statement"
-          columns={[
-            { key: 'no', header: 'Entry', render: (e) => e.entry_no },
-            { key: 'date', header: 'Date', render: (e) => e.entry_date },
-            { key: 'what', header: 'What', render: (e) => e.narration },
-            { key: 'ref', header: 'Reference', render: (e) => e.reference || '-' },
-            { key: 'loan', header: 'Loan', render: (e) => e.loan_no || '-' },
-            { key: 'amount', header: 'Amount', num: true, render: (e) => signed(e.amount) },
-          ]}
-        />
+        <ErrorBanner error={outstanding.error} onRetry={outstanding.reload} />
+        {outstanding.loading && !outstanding.data ? <Loading what="Loading book entries" /> : null}
+        {outstanding.data ? (
+          <DataTable
+            caption="Outstanding book entries"
+            rows={outstanding.data}
+            empty="Everything in the books for this period is on the statement"
+            columns={[
+              { key: 'no', header: 'Entry', render: (e) => e.entry_no },
+              { key: 'date', header: 'Date', render: (e) => e.entry_date },
+              { key: 'what', header: 'What', render: (e) => e.narration },
+              { key: 'ref', header: 'Reference', render: (e) => e.reference || '-' },
+              { key: 'loan', header: 'Loan', render: (e) => e.loan_no || '-' },
+              { key: 'amount', header: 'Amount', num: true, render: (e) => signed(e.amount) },
+            ]}
+          />
+        ) : null}
       </div>
 
       {action?.kind === 'match' ? (
@@ -336,13 +339,13 @@ export default function BankRec() {
   const [openId, setOpenId] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [busy, setBusy] = useState(false)
-  const isAdmin = can('admin')
+  const canAccount = can('accounting')
 
   if (openId) {
     return (
       <StatementView
         id={openId}
-        isAdmin={isAdmin}
+        canAccount={canAccount}
         onBack={() => {
           setOpenId(null)
           list.reload()
@@ -369,9 +372,9 @@ export default function BankRec() {
     <>
       <PageHeader
         title="Bank reconciliation"
-        meta="The bank's record against the ledger's: what neither a trial balance nor a reconciliation of the books can see"
+        meta="Upload a bank or wallet statement and match each line to the ledger"
       >
-        {isAdmin ? (
+        {canAccount ? (
           <button type="button" className="btn primary" onClick={() => setUploading(true)}>
             Upload a statement
           </button>

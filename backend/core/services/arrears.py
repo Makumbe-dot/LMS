@@ -61,8 +61,9 @@ def _overdue(as_of: date):
     possible. It cannot today — the waterfall caps each take at (due - paid) — but
     the two would diverge silently if it did.
     """
+    # A running loan's only: a written-off loan's schedule is history.
     return (Instalment.objects
-            .filter(loan=OuterRef("pk"), due_date__lt=as_of)
+            .filter(loan=OuterRef("pk"), loan__status=LoanStatus.ACTIVE, due_date__lt=as_of)
             .annotate(bal=OVERDUE_BALANCE)
             .filter(bal__gt=0))
 

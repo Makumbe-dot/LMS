@@ -61,10 +61,9 @@ class Command(BaseCommand):
             f"{result['as_of']}: accrued {result['interest_accrued']} over "
             f"{result['months_posted']} month(s) on {result['facilities_accrued']} facility/ies"))
 
-        # Never silent: a month that could not be accrued is a real debt missing
-        # from the books, and the operator needs to know which one.
-        if result["months_skipped"]:
+        # Never silent: a month in a closed period was posted on a date other than
+        # its own, and whoever reads the accounts should know which.
+        if result["months_late"]:
             self.stdout.write(self.style.WARNING(
-                f"{result['months_skipped']} month(s) fell in a closed accounting period and "
-                f"were NOT accrued: {', '.join(result['skipped'])}. Reopen the period to pick "
-                f"them up."))
+                f"{result['months_late']} month(s) fell in a closed accounting period and "
+                f"were posted on the first open date instead: {', '.join(result['late'])}."))

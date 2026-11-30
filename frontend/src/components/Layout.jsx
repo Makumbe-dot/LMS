@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { get } from '../lib/api.js'
-import { useAuth } from '../lib/auth.jsx'
-import { humanise } from '../lib/format.js'
+import { roleLabel, useAuth } from '../lib/auth.jsx'
+import { useInstallStatus } from '../lib/install.js'
 import { ACCOUNT, HOME, findPage, visibleNav } from '../lib/nav.js'
 import { useOrg } from '../lib/org.jsx'
 import { useTheme } from '../lib/theme.jsx'
 import { LogoMark } from '../brand/Brand.jsx'
 import GlobalSearch from './GlobalSearch.jsx'
 import Icon from './Icons.jsx'
+import { InstallDialog } from './InstallApp.jsx'
+import { Loading } from './ui.jsx'
+import WaveField from './WaveField.jsx'
 
 /* The shell: sidebar, top bar, and the tabs of the section you are in.
 
@@ -65,7 +68,7 @@ function shortDate(iso) {
 }
 
 /**
- * The counts beside sidebar rows: applications waiting, loans in arrears.
+ * The counts beside sidebar rows: loans awaiting approval, loans in arrears.
  *
  * Asked for when the page changes (approving a loan should move the number) but
  * not more than once in ten seconds, and once a minute while the tab is showing.
@@ -115,6 +118,9 @@ function useOutsideClose(open, close) {
 
 function UserMenu({ user, onSignOut }) {
   const [open, setOpen] = useState(false)
+  // The dialog lives beside the menu, not in it: choosing the item closes the menu.
+  const [installing, setInstalling] = useState(false)
+  const installStatus = useInstallStatus()
   const navigate = useNavigate()
   const ref = useOutsideClose(open, () => setOpen(false))
 
@@ -131,7 +137,7 @@ function UserMenu({ user, onSignOut }) {
         <span className="avatar">{initials(user?.full_name)}</span>
         <span className="avatar-text">
           <strong>{user?.full_name}</strong>
-          <small>{humanise(user?.role)}</small>
+          {roleLabel(user) !== user?.full_name ? <small>{roleLabel(user)}</small> : null}
         </span>
         <Icon name="chevron" size={14} className="avatar-caret" />
       </button>
@@ -140,7 +146,7 @@ function UserMenu({ user, onSignOut }) {
           <div className="menu-head">
             <strong>{user?.full_name}</strong>
             <small>
-              {humanise(user?.role)}
+              {roleLabel(user)}
               {user?.branch_name ? ` · ${user.branch_name}` : ''}
             </small>
           </div>
@@ -155,11 +161,28 @@ function UserMenu({ user, onSignOut }) {
           >
             <Icon name="user" size={16} /> My account
           </button>
+          {/* Not inside the installed app: there is nothing left to install. */}
+          {installStatus === 'app' ? null : (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setOpen(false)
+                setInstalling(true)
+              }}
+            >
+              <Icon name="download" size={16} /> Install the app
+            </button>
+          )}
           <button type="button" role="menuitem" className="menu-item" onClick={onSignOut}>
             <Icon name="logout" size={16} /> Sign out
           </button>
         </div>
       ) : null}
+      {/* The dialog puts itself on the body: rendered in place it was cut off at the
+          top bar's own height (see InstallDialog). */}
+      {installing ? <InstallDialog onClose={() => setInstalling(false)} /> : null}
     </div>
   )
 }
@@ -202,19 +225,25 @@ export default function Layout() {
 
   const current = useMemo(() => findPage(pathname), [pathname])
   const sections = visibleNav(can)
-  // The entry as this role sees it: its tabs are only the pages they may open.
+  // The entry as this user sees it: its tabs are only the pages they may open.
   const entry =
     sections.flatMap((s) => s.entries).find((e) => e.key === current?.entry?.key) || null
   const tabs = entry && entry.pages.length > 1 ? entry.pages : null
+  // Above the page's name, the sidebar row it sits under ("Communications /
+  // Outbox"); the section caption only when that row would repeat the page's
+  // name ("Lending / Loans"). "Operations / Overview" named neither.
+  const crumbParent =
+    entry && entry.label !== current?.item.label ? entry.label : current?.section?.heading
 
   useEffect(() => store(RAIL_KEY, rail), [rail])
   // Changing page closes the phone drawer; nothing else should.
   useEffect(() => setDrawer(false), [pathname])
-  // A tab off the edge of a narrow screen is brought into view when it is the page.
+  // The current page's tab is centred in a strip that scrolls on a narrow screen,
+  // so the tabs either side of it show and the strip reads as scrollable.
   useEffect(() => {
     tabsRef.current
       ?.querySelector('[aria-current="page"]')
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
   }, [pathname])
 
   const badgeFor = (item) => {
@@ -240,6 +269,9 @@ export default function Layout() {
         onClick={closeDrawer}
       />
       <aside className="sidebar" aria-label="Sidebar">
+        <div className="sidebar-wave" aria-hidden="true">
+          <WaveField still />
+        </div>
         <div className="brand">
           <LogoMark height={24} />
           <span className="brand-text">
@@ -335,9 +367,9 @@ export default function Layout() {
             <Icon name="menu" />
           </button>
           <nav className="crumbs" aria-label="You are here">
-            {current?.section ? (
+            {crumbParent ? (
               <>
-                <span className="crumb-section">{current.section.heading}</span>
+                <span className="crumb-section">{crumbParent}</span>
                 <span className="crumb-sep" aria-hidden="true">
                   /
                 </span>
@@ -388,7 +420,10 @@ export default function Layout() {
         ) : null}
 
         <main className="content" key={pathname}>
-          <Outlet />
+          {/* Pages load on first use; the shell stays put while one arrives. */}
+          <Suspense fallback={<Loading what="Opening the page" />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

@@ -18,7 +18,7 @@ import {
 } from '../components/ui.jsx'
 import { del, get, post, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { fmt, humanise, money, today } from '../lib/format.js'
+import { fmt, humanise, money, plural, today } from '../lib/format.js'
 import { useOrg } from '../lib/org.jsx'
 import { useApi, useDebounced } from '../lib/useApi.js'
 
@@ -51,7 +51,7 @@ export default function Groups() {
   const performance = useApi(tab === 'performance' ? perfPath : null)
   const borrowers = useApi(action?.kind === 'member' ? '/api/borrowers?page_size=1000' : null)
 
-  const mayEdit = can('admin', 'loan_officer')
+  const mayEdit = can('borrowers')
 
   async function run(promise, message) {
     setBusy(true)
@@ -333,7 +333,7 @@ export default function Groups() {
               value={money(detail.standing.arrears_amount)}
               sub={
                 detail.standing.worst_days_in_arrears
-                  ? `worst ${detail.standing.worst_days_in_arrears} days behind`
+                  ? `worst ${plural(detail.standing.worst_days_in_arrears, 'day')} behind`
                   : 'group is current'
               }
             />
@@ -358,7 +358,7 @@ export default function Groups() {
             <div className="banner" style={{ marginTop: 14 }}>
               <strong>Joint liability is engaged. </strong>
               {detail.standing.members_behind
-                .map((m) => `${m.borrower} is ${m.days_in_arrears} days behind on ${m.loan_no}`)
+                .map((m) => `${m.borrower} is ${plural(m.days_in_arrears, 'day')} behind on ${m.loan_no}`)
                 .join('; ')}
               . While the group is behind, it cannot take on new debt.
             </div>
