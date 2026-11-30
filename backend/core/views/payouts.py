@@ -41,7 +41,7 @@ def payouts(request):
     qs = Payout.objects.select_related("loan", "updated_by")
     if wanted:
         qs = qs.filter(status=wanted)
-    return Response({"live": svc.mobile_money_live(),
+    return Response({"live": svc.mobile_money_live(), "test_mode": svc.test_mode(),
                      "results": PayoutSerializer(qs[:500], many=True).data})
 
 

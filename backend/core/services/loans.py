@@ -46,7 +46,7 @@ ZERO = Decimal("0")
 INSTALMENT_WRITE_FIELDS = [
     "principal_due", "interest_due", "penalty_due", "charge_due",
     "principal_paid", "interest_paid", "penalty_paid", "charge_paid",
-    "status", "paid_date", "last_penalty_date",
+    "status", "paid_date", "last_penalty_date", "interest_rebated",
 ]
 
 # Loan columns that refresh_balances owns.
@@ -246,6 +246,22 @@ def quote(product: LoanProduct, principal: Decimal, term: int,
         "scorecard": (score_application(borrower, product, principal, term, per_month_base)
                       if borrower else None),
     }
+
+
+def offered_schedule(loan: Loan, on: date | None = None) -> tuple[list[dict], Decimal | None]:
+    """The schedule and APR a loan not yet paid out is being offered on.
+
+    From the loan's own terms, as disbursement will build it, not the product's
+    terms today: a product repriced or withdrawn after the application must not
+    change, or refuse, the agreement the borrower is shown and signs.
+    """
+    disb = on or date.today()
+    first_due = default_first_due(disb, loan.borrower.payday, loan.repayment_frequency,
+                                  loan.group.meeting_day if loan.group_id else None)
+    rows = build_schedule(loan.principal, loan.interest_rate_pct, loan.term_months, first_due,
+                          loan.rate_method, loan.repayment_frequency, workdays.load())
+    fees = q(loan.admin_fee + loan.insurance_fee + loan.other_charges)
+    return [vars(r) for r in rows], _apr(q(loan.principal - fees), rows, disb)
 
 
 def income_cap(product: LoanProduct, borrower: Borrower | None) -> Decimal:
@@ -457,8 +473,19 @@ def disburse(loan: Loan, user: User, disbursement_date: date | None,
                                           queryset=Instalment.objects.order_by("number")))
                .get(pk=loan.refinanced_from_id))
         if old.status == LoanStatus.ACTIVE:
+            owed = settlement_quote(old, disb)["settlement_amount"]
+            net = q(loan.principal - fees)
+            if owed > net:
+                # The quote was taken when the top-up was captured; penalties or
+                # interest since then can carry the old loan past what this one
+                # advances, and the difference would have to come from nowhere.
+                raise BusinessRuleError(
+                    f"{old.loan_no} now takes {owed} to settle, more than the {net} this "
+                    "top-up advances after fees. Raise the top-up or settle the old loan first.")
             settle_early(old, user, None, disb, method, loan.loan_no,
                          f"Settled from the proceeds of {loan.loan_no}")
+            # Read by payouts.create_for: the borrower is paid only what is left.
+            loan.settled_from_proceeds = owed
     return loan
 
 
@@ -466,6 +493,10 @@ def refresh_balances(loan: Loan, as_of: date | None = None, save: bool = True) -
     """Recompute the loan's running balances and instalment statuses from the schedule,
     then write the schedule and the loan back to the database."""
     as_of = as_of or date.today()
+    if loan.status == LoanStatus.WRITTEN_OFF:
+        # Its balances were derecognised at the write-off and stay at zero; the
+        # schedule is history now, not a measure of what is owed.
+        return loan
     p = i = pen = chg = paid = ZERO
     rows = sched(loan)
     for ins in rows:
@@ -500,8 +531,11 @@ def refresh_balances(loan: Loan, as_of: date | None = None, save: bool = True) -
 
 
 def arrears(loan: Loan, as_of: date | None = None) -> tuple[Decimal, int]:
-    """(amount overdue, days since the oldest unpaid due date)."""
+    """(amount overdue, days since the oldest unpaid due date). None for a loan
+    that is not running: a written-off loan is not "in arrears" for ever after."""
     as_of = as_of or date.today()
+    if loan.status != LoanStatus.ACTIVE:
+        return ZERO, 0
     amt = ZERO
     days = 0
     for ins in sched(loan):
@@ -563,6 +597,10 @@ def settle_early(loan: Loan, user: User, amount: Decimal | None, txn_date: date 
     if rebate > 0:
         for ins in sched(loan):
             if ins.due_date > as_of:
+                # Kept per instalment, so a reversal of this settlement can put
+                # back exactly what was taken off.
+                ins.interest_rebated = q(ins.interest_rebated + ins.interest_due
+                                         - ins.interest_paid)
                 ins.interest_due = ins.interest_paid
         Transaction.objects.create(
             loan=loan, txn_type=TxnType.WAIVER, txn_date=as_of, amount=rebate,
@@ -593,7 +631,16 @@ def write_off(loan: Loan, user: User, narration: str) -> Loan:
     # The write-off entry took the accrued interest and the deferred fees with it.
     loan.interest_accrued = ZERO
     loan.fees_deferred = ZERO
-    loan.save(update_fields=["status", "closed_at", "interest_accrued", "fees_deferred"])
+    # Derecognised: what was owed is the WRITE_OFF transaction now (and the cap on
+    # what recoveries may bring back), not a balance the loan still shows, ages
+    # into arrears and adds to the borrower's exposure.
+    loan.principal_outstanding = ZERO
+    loan.interest_outstanding = ZERO
+    loan.penalties_outstanding = ZERO
+    loan.charges_outstanding = ZERO
+    loan.save(update_fields=["status", "closed_at", "interest_accrued", "fees_deferred",
+                             "principal_outstanding", "interest_outstanding",
+                             "penalties_outstanding", "charges_outstanding"])
 
     # The month that carries the write-off expense carries the offsetting release
     # of the provision held against this loan.
@@ -701,8 +748,13 @@ def reschedule(loan: Loan, user: User, new_term: int, new_rate: Decimal | None,
     Unpaid future interest is dropped."""
     if loan.status != LoanStatus.ACTIVE:
         raise BusinessRuleError("Only active loans can be rescheduled")
-    refresh_balances(loan)
     today = date.today()
+    if first_due is not None and first_due <= today:
+        # A back-dated schedule is in arrears the moment it exists.
+        raise BusinessRuleError("The first instalment of the new schedule must be after today")
+    if new_rate is not None and new_rate < 0:
+        raise BusinessRuleError("The interest rate cannot be negative")
+    refresh_balances(loan)
     # The old instrument is derecognised: whatever fees were still deferred are
     # income now, and the new schedule accrues from a clean slate.
     from .eir import release_deferred_fees

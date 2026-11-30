@@ -44,7 +44,8 @@ def borrower_queryset():
                 total_outstanding=Coalesce(
                     Sum((F("loans__principal_outstanding")
                          + F("loans__interest_outstanding")
-                         + F("loans__penalties_outstanding")) * F("loans__fx_rate"),
+                         + F("loans__penalties_outstanding")
+                         + F("loans__charges_outstanding")) * F("loans__fx_rate"),
                         filter=active, output_field=_money),
                     Value(Decimal("0"), output_field=_money)),
             ))
@@ -61,13 +62,14 @@ def get_borrower_or_404(borrower_id) -> Borrower:
 def borrowers(request):
     if request.method == "GET":
         qs = borrower_queryset()
-        search = request.query_params.get("q")
-        if search:
+        # Every word has to match somewhere, so "Tariro Dube" finds the borrower
+        # whose first name is Tariro and surname Dube.
+        for word in (request.query_params.get("q") or "").split()[:5]:
             qs = qs.filter(
-                Q(first_name__icontains=search) | Q(last_name__icontains=search)
-                | Q(national_id__icontains=search) | Q(borrower_no__icontains=search)
-                | Q(phone__icontains=search) | Q(employer__icontains=search)
-                | Q(business_name__icontains=search))
+                Q(first_name__icontains=word) | Q(last_name__icontains=word)
+                | Q(national_id__icontains=word) | Q(borrower_no__icontains=word)
+                | Q(phone__icontains=word) | Q(employer__icontains=word)
+                | Q(business_name__icontains=word))
         branch_id = parse_int(request, "branch_id")
         if branch_id:
             qs = qs.filter(branch_id=branch_id)

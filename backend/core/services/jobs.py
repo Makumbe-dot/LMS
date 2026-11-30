@@ -6,7 +6,8 @@ knows when it is due, and a job that has already succeeded for its date is not
 run again. Each run is kept with what it reported or the error it raised, so
 "did last night's penalties run?" is a page, not a log file on a server.
 
-A job that fails is retried on the next call. Administrators see a warning while
+A job that fails is retried on the next call (a monthly job, all month; one
+missed on the 1st is still run in the first week, dated the 1st). Administrators see a warning while
 any job's latest run failed, and while a daily job has not succeeded for more
 than a day, which is how a scheduler that stopped calling at all gets noticed.
 If JOB_ALERT_EMAILS is set, a failure is also emailed.
@@ -59,8 +60,10 @@ def _prune_tokens(as_of: date) -> str:
 
 
 def _provisions(as_of: date) -> str:
-    # On the 1st, for the month just ended.
-    return _command("run_provisions")(as_of - timedelta(days=1))
+    # For the month before the one as_of is in: on the 1st, the month just ended,
+    # and the same when run by hand later in the month. Booking the current month
+    # instead would leave the month just ended impossible to provision afterwards.
+    return _command("run_provisions")(as_of.replace(day=1) - timedelta(days=1))
 
 
 @dataclass(frozen=True)
@@ -95,10 +98,27 @@ JOBS = [
 BY_KEY = {job.key: job for job in JOBS}
 
 
+# A monthly job missed on the 1st (the machine was off, the scheduler ran late)
+# is still run up to this day of the month; one that was tried and failed is
+# retried all month.
+CATCH_UP_DAYS = 7
+
+
+def due_date(job: Job, today: date) -> date:
+    """The date a run today stands for: today, or for a monthly job the 1st."""
+    return today.replace(day=1) if job.schedule == MONTHLY else today
+
+
 def is_due(job: Job, today: date) -> bool:
-    if job.schedule == MONTHLY and today.day != 1:
+    when = due_date(job, today)
+    runs = JobRun.objects.filter(job=job.key, as_of=when)
+    if runs.filter(status=JobStatus.OK).exists():
         return False
-    return not JobRun.objects.filter(job=job.key, as_of=today, status=JobStatus.OK).exists()
+    if job.schedule == MONTHLY and today.day != 1:
+        # Dated the 1st when it does run, so the month's interest, fees and
+        # provisions land where they would have.
+        return today.day <= CATCH_UP_DAYS or runs.filter(status=JobStatus.FAILED).exists()
+    return True
 
 
 def run_one(job: Job, as_of: date, user: User | None = None) -> JobRun:
@@ -138,7 +158,7 @@ def run_due(today: date | None = None, only: str | None = None,
         if (only and job.key != only) or job.key in skip:
             continue
         if is_due(job, today):
-            runs.append(run_one(job, today))
+            runs.append(run_one(job, due_date(job, today)))
     return runs
 
 
@@ -168,10 +188,16 @@ def overview(today: date | None = None) -> list[dict]:
         mine = [run for run in recent if run.job == job.key]
         latest = mine[0] if mine else None
         ok = next((run for run in mine if run.status == JobStatus.OK), None)
-        done_today = any(run.as_of == today and run.status == JobStatus.OK for run in mine)
-        due = (job.schedule == DAILY or today.day == 1) and not done_today
-        stale = (job.schedule == DAILY and
-                 (ok is None or now - (ok.finished_at or ok.started_at) > STALE_AFTER))
+        when = due_date(job, today)
+        done = any(run.as_of == when and run.status == JobStatus.OK for run in mine)
+        tried = any(run.as_of == when and run.status == JobStatus.FAILED for run in mine)
+        due = not done and (job.schedule == DAILY or today.day <= CATCH_UP_DAYS or tried)
+        # A monthly job is overdue once its catch-up days have passed with no
+        # success for the 1st; a daily one when a day and a bit has gone by.
+        stale = ((job.schedule == DAILY and
+                  (ok is None or now - (ok.finished_at or ok.started_at) > STALE_AFTER))
+                 or (job.schedule == MONTHLY and not done and today.day > CATCH_UP_DAYS
+                     and ok is not None))
         failed = bool(latest and latest.status == JobStatus.FAILED)
         rows.append({
             "key": job.key, "label": job.label, "schedule": job.schedule, "about": job.about,

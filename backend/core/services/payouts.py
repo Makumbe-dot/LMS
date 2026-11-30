@@ -1,7 +1,8 @@
 """Paying a disbursed loan out to the borrower: mobile money, or a bank file.
 
 A loan disbursed by bank transfer or mobile money gets a Payout for the amount the
-borrower actually receives (the principal less fees deducted at disbursement).
+borrower actually receives (the principal less fees deducted at disbursement, and
+less the old loan a top-up settles out of its proceeds).
 
 * Mobile money goes through a provider's API, configured in settings rather than
   coded (PAYOUT_HTTP, like the SMS gateway): EcoCash, OneMoney or an aggregator
@@ -40,6 +41,10 @@ def create_for(loan: Loan, method: str, user=None) -> Payout | None:
         return None
     borrower = loan.borrower
     net = Decimal(loan.principal) - Decimal(loan.upfront_fees or 0)
+    # A top-up has already paid the loan it replaces out of these proceeds.
+    net -= Decimal(getattr(loan, "settled_from_proceeds", 0) or 0)
+    if net <= 0:
+        return None
     if method == PaymentMethod.MOBILE_MONEY:
         account, bank, branch = (borrower.mobile_wallet or borrower.phone), "", ""
         name = borrower.full_name
@@ -59,19 +64,31 @@ def _config() -> dict:
     return dict(getattr(settings, "PAYOUT_HTTP", {}) or {})
 
 
+def test_mode() -> bool:
+    return bool((getattr(settings, "MESSAGE_TEST_RECIPIENT", "") or "").strip())
+
+
 def mobile_money_live() -> bool:
-    return bool(_config().get("url"))
+    """Whether "Send mobile money" really moves money: a provider is configured and
+    test mode, which only logs payouts, is off."""
+    return bool(_config().get("url")) and not test_mode()
 
 
-def _send_one(payout: Payout, config: dict) -> tuple[bool, str, str]:
-    """(ok, provider reference, error) for one wallet payout."""
+# The provider's answer never came (a timeout, a dropped connection): the money
+# may have gone. Kept apart from a refusal, which can safely be tried again.
+UNCONFIRMED = "unconfirmed"
+
+
+def _send_one(payout: Payout, config: dict) -> tuple[bool | str, str, str]:
+    """(ok, provider reference, error) for one wallet payout; ok is UNCONFIRMED when
+    the request went out and no answer came back."""
     from .gateways import _dig, international
 
     to = international(payout.account)
     if not to:
         return False, "", f"{payout.account!r} is not a mobile number"
     reference = f"{payout.loan.loan_no}-P{payout.id}"
-    if (getattr(settings, "MESSAGE_TEST_RECIPIENT", "") or "").strip():
+    if test_mode():
         # Test mode: money is never sent, to the borrower or to the test number.
         log.info("[test mode: payout not sent to %s] %s %s", to, payout.amount, reference)
         return True, f"test-{payout.id}", ""
@@ -95,34 +112,55 @@ def _send_one(payout: Payout, config: dict) -> tuple[bool, str, str]:
             return True, _dig(raw, config.get("id_path")) or reference, ""
     except urllib.error.HTTPError as exc:
         return False, "", f"HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')[:300]}"
-    except Exception as exc:  # the provider's trouble; staff decide what next
-        return False, "", f"{type(exc).__name__}: {exc}"
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, ConnectionRefusedError) or "Name or service" in str(exc.reason):
+            # Never reached the provider: nothing can have been paid.
+            return False, "", f"{type(exc).__name__}: {exc}"
+        return UNCONFIRMED, "", f"{type(exc).__name__}: {exc}"
+    except Exception as exc:  # a timeout or a dropped answer: the provider's trouble
+        return UNCONFIRMED, "", f"{type(exc).__name__}: {exc}"
 
 
 def send_mobile_money(ids: list[int] | None, user) -> dict:
     """Hand pending wallet payouts to the provider, one at a time."""
     config = _config()
-    queue = Payout.objects.select_related("loan").filter(
-        status=PayoutStatus.PENDING, method=PaymentMethod.MOBILE_MONEY)
+    queue = Payout.objects.filter(status=PayoutStatus.PENDING, method=PaymentMethod.MOBILE_MONEY)
     if ids:
         queue = queue.filter(id__in=ids)
-    sent = failed = 0
-    for payout in queue:
-        ok, ref, error = _send_one(payout, config)
-        payout.updated_by = user
-        if ok:
-            payout.status, payout.sent_at, payout.provider_reference, payout.error = (
-                PayoutStatus.SENT, timezone.now(), ref, "")
-            if (getattr(settings, "MESSAGE_TEST_RECIPIENT", "") or "").strip():
-                payout.error = "Test mode: logged only, no money was sent."
-            elif not config.get("url"):
-                payout.error = "Logged only: no mobile-money provider is configured (PAYOUT_HTTP_URL)."
-            sent += 1
-        else:
-            payout.status, payout.error = PayoutStatus.FAILED, error
-            failed += 1
-        payout.save()
-    return {"sent": sent, "failed": failed, "live": bool(config.get("url"))}
+    sent = failed = unconfirmed = 0
+    for payout_id in list(queue.values_list("id", flat=True)):
+        with transaction.atomic():
+            # Claimed, and read again, before the provider is called: two people
+            # pressing "Send mobile money" at once must not each pay the borrower.
+            payout = (Payout.objects.select_for_update(skip_locked=True).select_related("loan")
+                      .filter(pk=payout_id, status=PayoutStatus.PENDING).first())
+            if payout is None:
+                continue
+            ok, ref, error = _send_one(payout, config)
+            payout.updated_by = user
+            if ok is UNCONFIRMED:
+                # Not FAILED: "Try again" would pay a second time if the first went
+                # through. Sent, with a note, until someone checks with the provider
+                # and marks it paid or failed.
+                payout.status, payout.sent_at = PayoutStatus.SENT, timezone.now()
+                payout.error = (f"No answer from the provider ({error}). Check with them "
+                                "whether it was paid, then mark it paid or failed.")[:500]
+                unconfirmed += 1
+            elif ok:
+                payout.status, payout.sent_at, payout.provider_reference, payout.error = (
+                    PayoutStatus.SENT, timezone.now(), ref, "")
+                if test_mode():
+                    payout.error = "Test mode: logged only, no money was sent."
+                elif not config.get("url"):
+                    payout.error = ("Logged only: no mobile-money provider is configured "
+                                    "(PAYOUT_HTTP_URL).")
+                sent += 1
+            else:
+                payout.status, payout.error = PayoutStatus.FAILED, error
+                failed += 1
+            payout.save()
+    return {"sent": sent, "failed": failed, "unconfirmed": unconfirmed,
+            "live": mobile_money_live()}
 
 
 # ---------------------------------------------------------------- bank file

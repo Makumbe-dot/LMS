@@ -7,7 +7,12 @@ from django.core import signing
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    permission_classes,
+    throttle_classes,
+)
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
@@ -65,6 +70,9 @@ def _register_failure(user: User | None) -> None:
 
 
 @api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 @transaction.atomic
@@ -81,6 +89,12 @@ def login(request):
 
     existing = User.objects.filter(username=username).first()
     if existing and existing.is_locked:
+        # Only someone with the right password learns that the account is locked;
+        # anyone else gets the reply an unknown username gets, so the lockout
+        # cannot be used to find out which usernames exist.
+        if not existing.check_password(password):
+            return Response({"detail": "Incorrect username or password"},
+                            status=status.HTTP_401_UNAUTHORIZED)
         minutes = max(1, int((existing.locked_until - timezone.now()).total_seconds() // 60) + 1)
         return Response(
             {"detail": f"Too many failed sign-in attempts. Try again in {minutes} minute(s), "
@@ -130,6 +144,9 @@ def _signed_in(user: User) -> Response:
 
 
 @api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 @transaction.atomic
@@ -229,6 +246,9 @@ def mfa_disable(request):
 
 
 @api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 def refresh(request):
@@ -271,9 +291,16 @@ def refresh(request):
 
     with transaction.atomic():
         # Rotate: the presented token is retired as the new pair is issued, so a
-        # refresh token is good for exactly one use.
-        tokens.revoke(token, user, "rotated on refresh")
-        payload = tokens.issue(user)
+        # refresh token is good for exactly one use. The check above can be passed
+        # by two requests at once; only the one whose retirement is the first to
+        # be written gets a new pair.
+        if not tokens.revoke(token, user, "rotated on refresh"):
+            payload = None
+        else:
+            payload = tokens.issue(user)
+    if payload is None:
+        return Response({"detail": "This session has been signed out. Please sign in again."},
+                        status=status.HTTP_401_UNAUTHORIZED)
     payload["user"] = UserSerializer(user).data
     return Response(payload)
 
@@ -419,6 +446,9 @@ FORGOT_ANSWER = ("If that matches an account with an email address or phone numb
 
 
 @api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([PasswordForgotThrottle])
 def password_forgot(request):
@@ -454,6 +484,9 @@ def password_forgot(request):
 
 
 @api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 def password_link_check(request):
@@ -468,6 +501,9 @@ def password_link_check(request):
 
 
 @api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 def password_link_set(request):

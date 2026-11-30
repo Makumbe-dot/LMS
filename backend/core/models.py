@@ -1044,6 +1044,9 @@ class Loan(models.Model):
     # core.services.provisioning. Deliberately NOT in loans.LOAN_BALANCE_FIELDS:
     # refresh_balances must never touch it.
     provision_held = models.DecimalField(default=ZERO, **MONEY)
+    # The provision released when the loan was written off: kept so that a Rebuild
+    # can re-raise that release, which stands behind no transaction.
+    provision_released = models.DecimalField(default=ZERO, **MONEY)
     # Under the effective interest method only: contractual interest recognised
     # as a receivable so far, and the fees still deferred. Zero otherwise.
     interest_accrued = models.DecimalField(default=ZERO, **MONEY)
@@ -1099,6 +1102,9 @@ class Instalment(models.Model):
     interest_paid = models.DecimalField(default=ZERO, **MONEY)
     penalty_paid = models.DecimalField(default=ZERO, **MONEY)
     charge_paid = models.DecimalField(default=ZERO, **MONEY)
+    # Interest taken off this instalment by an early settlement's rebate, so that
+    # reversing the settlement (a bounced payment) puts the contract back as it was.
+    interest_rebated = models.DecimalField(default=ZERO, **MONEY)
     opening_balance = models.DecimalField(**MONEY)
     closing_balance = models.DecimalField(**MONEY)
     status = models.CharField(max_length=20, choices=InstalmentStatus.choices,
@@ -1415,6 +1421,10 @@ class TillSession(models.Model):
     verify_note = models.TextField(null=True, blank=True)
     variance_entry = models.OneToOneField("JournalEntry", on_delete=models.SET_NULL, null=True,
                                           blank=True, related_name="till_session")
+    # The date the difference was booked on: the business date, or the first open
+    # date when that month had been closed by the time it was verified. A Rebuild
+    # re-posts it there, not back into the closed month.
+    variance_posted_on = models.DateField(null=True, blank=True)
     # The spot rate the difference was booked at, stamped on verification so a
     # Rebuild re-posts the same figure. Blank for a base-currency drawer.
     fx_rate = models.DecimalField(max_digits=18, decimal_places=6, null=True, blank=True)

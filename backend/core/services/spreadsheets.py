@@ -190,8 +190,9 @@ def savings_balances(branch_id=None) -> list[dict]:
 
 
 def outstanding_loans(branch_id=None, as_of: date | None = None) -> list[dict]:
-    """Every active loan with its balances and arrears."""
+    """Every active loan with its balances and arrears, in the loan's own currency."""
     as_of = as_of or date.today()
+    base = base_currency()
     qs = (Loan.objects.filter(status=LoanStatus.ACTIVE)
           .select_related("borrower", "product", "officer", "branch").order_by("loan_no"))
     if branch_id:
@@ -204,7 +205,8 @@ def outstanding_loans(branch_id=None, as_of: date | None = None) -> list[dict]:
             "member": l.borrower.full_name, "phone": l.borrower.phone,
             "employer": l.borrower.employer or "", "branch": l.branch.name if l.branch_id else "",
             "officer": l.officer.full_name if l.officer_id else "",
-            "product": l.product.name, "repaid": l.get_repayment_frequency_display(),
+            "product": l.product.name, "currency": l.currency or base,
+            "repaid": l.get_repayment_frequency_display(),
             "term": f"{l.term_months} {TERM_UNITS.get(l.repayment_frequency, 'instalments')}",
             "disbursed": l.disbursement_date, "maturity": l.maturity_date,
             "principal": l.principal, "instalment": l.instalment_amount,
@@ -264,7 +266,8 @@ def portfolio_workbook(branch_id=None) -> list[Sheet]:
         branch = Branch.objects.filter(pk=branch_id).first()
         scope = branch.name if branch else f"branch {branch_id}"
     note = [f"{org.name} · {scope} · as at {as_of.isoformat()} · "
-            f"generated {datetime.now():%Y-%m-%d %H:%M} · amounts in {org.currency}"]
+            f"generated {datetime.now():%Y-%m-%d %H:%M} · amounts in {org.currency} "
+            "unless the row's currency says otherwise"]
     return [
         Sheet("Summary", summary(branch_id, as_of), "Portfolio summary", note, totals=False),
         Sheet("Members", member_register(branch_id, as_of), "Member register", note),

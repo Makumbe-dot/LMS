@@ -40,6 +40,12 @@ run "IF DB_ID(N'$DB_NAME') IS NULL
      END
      ELSE PRINT 'Database $DB_NAME already exists.';"
 
+# Full nightly backups are the whole recovery plan; under the FULL recovery model
+# (the image's default on some editions) the transaction log would never be
+# truncated without log backups, and would grow until the disk filled.
+run "IF (SELECT recovery_model_desc FROM sys.databases WHERE name = N'$DB_NAME') <> 'SIMPLE'
+         ALTER DATABASE [$DB_NAME] SET RECOVERY SIMPLE;"
+
 # Only switched on when off: WITH ROLLBACK IMMEDIATE would otherwise drop the
 # backend's connections on every restart of the stack.
 run "IF (SELECT snapshot_isolation_state FROM sys.databases WHERE name = N'$DB_NAME') = 0
@@ -57,9 +63,15 @@ if [ "$DB_USER" != "sa" ]; then
              CREATE LOGIN [$DB_USER] WITH PASSWORD = N'$pw', DEFAULT_DATABASE = [$DB_NAME];
          ELSE
              ALTER LOGIN [$DB_USER] WITH PASSWORD = N'$pw';"
+    # ALTER USER ... WITH LOGIN re-ties the database user to this server's login.
+    # A database restored from another server (the off-site copy, after losing the
+    # VPS) carries a user mapped to that server's login, which no longer exists, and
+    # the app could not open the database. Harmless when already mapped.
     run "USE [$DB_NAME];
          IF DATABASE_PRINCIPAL_ID(N'$DB_USER') IS NULL
              CREATE USER [$DB_USER] FOR LOGIN [$DB_USER];
+         ELSE
+             ALTER USER [$DB_USER] WITH LOGIN = [$DB_USER];
          ALTER ROLE db_owner ADD MEMBER [$DB_USER];"
 fi
 

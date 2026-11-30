@@ -201,7 +201,8 @@ class UserUpdateSerializer(PasswordPolicyMixin, serializers.Serializer):
     approval_limit = serializers.DecimalField(max_digits=14, decimal_places=2, required=False,
                                               allow_null=True, min_value=0)
     is_active = serializers.BooleanField(required=False)
-    password = serializers.CharField(required=False, allow_null=True)
+    # Never trimmed: sign-in compares the password exactly as typed.
+    password = serializers.CharField(required=False, allow_null=True, trim_whitespace=False)
     branch_id = serializers.IntegerField(required=False, allow_null=True)
     phone = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     email = serializers.CharField(required=False, allow_null=True, allow_blank=True)
@@ -227,8 +228,10 @@ class PasswordLinkSetSerializer(PasswordLinkSerializer):
 
 
 class ChangePasswordSerializer(PasswordPolicyMixin, serializers.Serializer):
-    current_password = serializers.CharField()
-    new_password = serializers.CharField()
+    # Never trimmed: sign-in compares the password exactly as typed, so a space a
+    # person chose at either end has to be kept, and given back, as typed.
+    current_password = serializers.CharField(trim_whitespace=False)
+    new_password = serializers.CharField(trim_whitespace=False)
 
     def validate_new_password(self, value):
         return self._check_password(value, user=self.context.get("request") and
@@ -367,7 +370,10 @@ class BorrowerUpdateSerializer(_IncomeChecks, _BlankNotNull, serializers.ModelSe
     class Meta:
         model = Borrower
         # national_id is the borrower's identity in the register and is not editable
-        fields = ["first_name", "last_name", "phone", "email", "address", "employer",
+        # date_of_birth and gender as well: the form sends them, and screening is
+        # run again when the date of birth is corrected.
+        fields = ["first_name", "last_name", "date_of_birth", "gender", "phone", "email",
+                  "address", "employer",
                   "employee_no", "job_title", "net_salary", "payday", "kyc_verified",
                   "preferred_channel", "is_blacklisted", "is_pep", "notes", "branch",
                   "bank_name", "bank_branch", "bank_account_no", "bank_account_name", "mobile_wallet",
@@ -697,7 +703,8 @@ class NarrationSerializer(serializers.Serializer):
 class RescheduleSerializer(serializers.Serializer):
     new_term_months = serializers.IntegerField(min_value=1)
     new_interest_rate_pct = serializers.DecimalField(max_digits=6, decimal_places=3,
-                                                     required=False, allow_null=True)
+                                                     min_value=0, required=False,
+                                                     allow_null=True)
     first_instalment_date = serializers.DateField(required=False, allow_null=True)
     narration = serializers.CharField(required=False, default="Loan rescheduled")
 
@@ -826,7 +833,9 @@ class GroupMemberSerializer(serializers.ModelSerializer):
         model = GroupMember
         fields = ["id", "group_id", "borrower_id", "borrower_no", "borrower_name", "phone",
                   "role", "joined_on", "is_active"]
-        read_only_fields = ["group_id", "borrower_no", "borrower_name", "phone"]
+        # is_active moves only through add/remove, which check for a running loan
+        # and for membership of another group.
+        read_only_fields = ["group_id", "borrower_no", "borrower_name", "phone", "is_active"]
 
 
 class GroupSerializer(serializers.ModelSerializer):
@@ -1609,8 +1618,9 @@ class BorrowingAccrualSerializer(serializers.Serializer):
     facilities_accrued = serializers.IntegerField()
     months_posted = serializers.IntegerField()
     interest_accrued = money()
-    months_skipped = serializers.IntegerField()
-    skipped = serializers.ListField(child=serializers.CharField())
+    # Months in a closed period, posted on the first open date instead.
+    months_late = serializers.IntegerField()
+    late = serializers.ListField(child=serializers.CharField())
 
 
 class CapitalMovementSerializer(serializers.Serializer):

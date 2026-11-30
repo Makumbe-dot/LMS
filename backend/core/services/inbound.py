@@ -255,7 +255,9 @@ def find_loan(payment: InboundPayment) -> tuple[Loan | None, str | None, str]:
                                 f"choose one")
     phone = _digits(payment.payer_phone)[-9:]
     if len(phone) == 9:
-        borrowers = [b for b in Borrower.objects.filter(phone__endswith=phone[-7:])
+        # Stored as typed (0771 234 567): the database narrows by the last digits
+        # only, and the whole number is compared here.
+        borrowers = [b for b in Borrower.objects.filter(phone__endswith=phone[-3:])
                      if _digits(b.phone)[-9:] == phone]
         active = [loan for b in borrowers for loan in _active(b.loans.all())]
         if len(active) == 1:
@@ -271,6 +273,14 @@ def _post(payment: InboundPayment, loan: Loan, user: User | None, how: str) -> N
     """Post to this loan, or leave it waiting with the reason. Never raises for a
     payment that cannot go on this loan: the money arrived, and someone must see it."""
     loan = Loan.objects.select_for_update().get(pk=loan.pk)
+    # And the payment itself, read again: the nightly match, "Match again" and a
+    # person assigning it by hand can all reach here for the same payment at once,
+    # and only the first may post it.
+    status = (InboundPayment.objects.select_for_update().filter(pk=payment.pk)
+              .values_list("status", flat=True).first())
+    if status != InboundStatus.UNMATCHED:
+        payment.refresh_from_db()
+        return
     payment.loan = loan
     loan_currency = loan.currency or fx.base_currency()
     try:

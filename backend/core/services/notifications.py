@@ -255,45 +255,32 @@ def send(ids: list[int] | None = None, as_of=None, limit: int | None = None) -> 
     # not deliver is queued again by SMS, and this run sends it.
     checked = refresh_deliveries()
 
-    queue = due(ids, as_of).select_related("borrower", "loan").order_by("attempts", "id")
+    queue = due(ids, as_of).order_by("attempts", "id")
     if limit:
         queue = queue[:limit]
 
     sent = failed = retrying = 0
     errors: list[str] = []
     fallbacks: list[int] = []
-    for message in list(queue):
-        backend = gateways.backend_for(message.channel)  # raises if misconfigured
-        result = _send_one(backend, message)
-
-        message.attempts += 1
-        message.last_attempt_at = timezone.now()
-        message.provider = result.provider
-        if result.ok:
-            message.status = NotificationStatus.SENT
-            message.sent_at = timezone.now()
-            message.provider_message_id = result.message_id
-            message.error = None
+    for message_id in list(queue.values_list("id", flat=True)):
+        with transaction.atomic():
+            # Claimed before it goes to the gateway, and held until what happened
+            # is saved: a second run at the same time (a campaign sending in the
+            # background while someone presses "Send all due", or the nightly job)
+            # skips a row this run holds instead of texting the borrower twice. Read
+            # again here, so one cancelled or sent meanwhile is left alone.
+            message = (Notification.objects.select_for_update(skip_locked=True)
+                       .select_related("borrower", "loan")
+                       .filter(pk=message_id, status=NotificationStatus.QUEUED).first())
+            if message is None:
+                continue
+            outcome = _deliver(gateways, message, fallbacks, errors)
+        if outcome == "sent":
             sent += 1
+        elif outcome == "failed":
+            failed += 1
         else:
-            message.error = result.error
-            if result.permanent or not message.can_retry:
-                message.status = NotificationStatus.FAILED
-                failed += 1
-                errors.append(f"{message.id} to {message.to_address}: {result.error}")
-                replacement = _fall_back(message)
-                if replacement:
-                    fallbacks.append(replacement.id)
-            else:
-                # Stays QUEUED, so the next run picks it up.
-                retrying += 1
-        fields = ["status", "sent_at", "error", "attempts", "last_attempt_at", "provider",
-                  "provider_message_id", "test_redirect"]
-        if message.kind in SECRET_KINDS and message.status != NotificationStatus.QUEUED:
-            # Delivered or given up on: the code is no use to anyone now, so keep none.
-            message.body = "[one-time code]"
-            fields.append("body")
-        message.save(update_fields=fields)
+            retrying += 1
 
     # A WhatsApp message refused outright is replaced by an SMS in the same run,
     # so the borrower is not a day late hearing about an instalment.
@@ -309,6 +296,48 @@ def send(ids: list[int] | None = None, as_of=None, limit: int | None = None) -> 
         "errors": (errors + (resent["errors"] if resent else []))[:20],
         "gateway": gateways.describe(),
     }
+
+
+def _deliver(gateways, message: Notification, fallbacks: list[int], errors: list[str]) -> str:
+    """Send one claimed message and save the outcome: "sent", "failed" or "retrying"."""
+    if (message.channel == NotificationChannel.WHATSAPP
+            and not gateways.whatsapp_enabled()):
+        # WhatsApp was switched off after this was queued (or a bulk message chose
+        # it anyway): "off" means such messages go by SMS. Asking for the WhatsApp
+        # backend would raise and stop every message behind this one.
+        message.channel = NotificationChannel.SMS
+        message.save(update_fields=["channel"])
+    backend = gateways.backend_for(message.channel)  # raises if misconfigured
+    result = _send_one(backend, message)
+    message.attempts += 1
+    message.last_attempt_at = timezone.now()
+    message.provider = result.provider
+    if result.ok:
+        message.status = NotificationStatus.SENT
+        message.sent_at = timezone.now()
+        message.provider_message_id = result.message_id
+        message.error = None
+        outcome = "sent"
+    else:
+        message.error = result.error
+        if result.permanent or not message.can_retry:
+            message.status = NotificationStatus.FAILED
+            outcome = "failed"
+            errors.append(f"{message.id} to {message.to_address}: {result.error}")
+            replacement = _fall_back(message)
+            if replacement:
+                fallbacks.append(replacement.id)
+        else:
+            # Stays QUEUED, so the next run picks it up.
+            outcome = "retrying"
+    fields = ["status", "sent_at", "error", "attempts", "last_attempt_at", "provider",
+              "provider_message_id", "test_redirect"]
+    if message.kind in SECRET_KINDS and message.status != NotificationStatus.QUEUED:
+        # Delivered or given up on: the code is no use to anyone now, so keep none.
+        message.body = "[one-time code]"
+        fields.append("body")
+    message.save(update_fields=fields)
+    return outcome
 
 
 def test_recipient(channel: str) -> str | None:

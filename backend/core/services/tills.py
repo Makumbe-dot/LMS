@@ -257,7 +257,7 @@ def repost_variances() -> dict:
             if not session.variance:
                 continue
             session.variance_entry = ledger.post_manual_entry(
-                _variance_lines(session), session.business_date,
+                _variance_lines(session), session.variance_posted_on or session.business_date,
                 f"{session.session_no}: till difference (re-posted)", "till_variance",
                 branch_id=session.branch_id, posted_by=session.verified_by, strict=False)
             if session.variance_entry:
@@ -288,6 +288,7 @@ def verify(session: TillSession, user: User, note: str | None) -> TillSession:
         # it is booked, as any cash in that currency would.
         if session.currency:
             session.fx_rate = fx.rate_on(session.currency, on)
+        session.variance_posted_on = on
         amount = abs(session.variance)
         session.variance_entry = ledger.post_manual_entry(
             _variance_lines(session), on,
@@ -300,5 +301,5 @@ def verify(session: TillSession, user: User, note: str | None) -> TillSession:
     session.verified_at = timezone.now()
     session.verify_note = (note or "").strip() or None
     session.save(update_fields=["status", "verified_by", "verified_at", "verify_note",
-                                "variance_entry", "fx_rate"])
+                                "variance_entry", "variance_posted_on", "fx_rate"])
     return session

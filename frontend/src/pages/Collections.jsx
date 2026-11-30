@@ -5,14 +5,15 @@ import DataTable from '../components/DataTable.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { ExportButtons, Badge, ErrorBanner, Loading, PageHeader } from '../components/ui.jsx'
 import { qs } from '../lib/api.js'
-import { addMonthsIso, firstOfMonth, fmt, money, num, plural } from '../lib/format.js'
+import { firstOfMonth, monthEndIso, fmt, money, num, plural } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 export default function Collections() {
   const navigate = useNavigate()
   const { toastError } = useToast()
   const [start, setStart] = useState(firstOfMonth())
-  const [end, setEnd] = useState(addMonthsIso(firstOfMonth(), 1))
+  // Inclusive: the 1st of next month belongs to next month's schedule.
+  const [end, setEnd] = useState(monthEndIso(firstOfMonth()))
 
   const path = `/api/reports/collections-due${qs({ start, end })}`
   const { data, error, loading, reload } = useApi(path)

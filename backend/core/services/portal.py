@@ -65,7 +65,9 @@ def _find(national_id: str, phone: str) -> Borrower | None:
     tail = _digits(phone)[-9:]
     if not wanted or len(tail) < 9:
         return None
-    for borrower in Borrower.objects.filter(phone__endswith=tail[-7:]):
+    # Numbers are stored as people typed them (0771 234 567), so the database can
+    # only narrow by the last few digits; the whole number is compared below.
+    for borrower in Borrower.objects.filter(phone__endswith=tail[-3:]):
         if (re.sub(r"[\s-]", "", borrower.national_id).upper() == wanted
                 and _digits(borrower.phone)[-9:] == tail and not borrower.is_blacklisted):
             return borrower

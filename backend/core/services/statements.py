@@ -122,6 +122,8 @@ def loan_statement(loan: Loan, start: date | None = None, end: date | None = Non
     next_due = next((i for i in schedule if i.balance > 0 and i.due_date >= end), None)
     borrower = loan.borrower
     return {
+        # every amount on the statement is in the loan's own currency
+        "currency": fx.normalise(loan.currency) or fx.base_currency(),
         "loan_no": loan.loan_no, "loan_id": loan.id, "external_ref": loan.external_ref,
         "borrower": borrower.full_name, "borrower_no": borrower.borrower_no,
         "national_id": borrower.national_id, "phone": borrower.phone,

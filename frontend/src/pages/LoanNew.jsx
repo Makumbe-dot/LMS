@@ -5,7 +5,7 @@ import DataTable from '../components/DataTable.jsx'
 import Scorecard from '../components/Scorecard.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { Check, ErrorBanner, Field, KeyValues, Loading, PageHeader } from '../components/ui.jsx'
-import { post } from '../lib/api.js'
+import { post, qs } from '../lib/api.js'
 import { fmt, frequencyLabel, money, pct, rateMethodLabel, termUnit } from '../lib/format.js'
 import { amountRange, productCurrency, productSummary, termRange } from '../lib/products.js'
 import { useApi } from '../lib/useApi.js'
@@ -15,9 +15,7 @@ export default function LoanNew() {
   const navigate = useNavigate()
   const { toast, toastError } = useToast()
 
-  const borrowerPage = useApi('/api/borrowers?page_size=1000')
   const products = useApi('/api/products')
-  const borrowers = { ...borrowerPage, data: borrowerPage.data?.results }
 
   const [form, setForm] = useState({
     borrower_id: params.get('borrower') || '',
@@ -26,6 +24,29 @@ export default function LoanNew() {
     term_months: params.get('term') || '',
     purpose: params.get('purpose') || '',
   })
+  // The borrower is found by searching the register on the server: the list below
+  // holds what matches (the newest 50 before anything is typed), however large the
+  // register grows. The one chosen is fetched by id, so it stays in the list, with
+  // its guarantors, whatever the search shows next.
+  const [term, setTerm] = useState('')
+  const [searchFor, setSearchFor] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchFor(term.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [term])
+  const found = useApi(
+    `/api/borrowers${qs({ q: searchFor.length >= 2 ? searchFor : undefined, page_size: 50 })}`,
+  )
+  const chosenBorrower = useApi(form.borrower_id ? `/api/borrowers/${form.borrower_id}` : null)
+  const matches = found.data?.results || []
+  const chosenRecord =
+    chosenBorrower.data && String(chosenBorrower.data.id) === String(form.borrower_id)
+      ? chosenBorrower.data
+      : null
+  const options =
+    chosenRecord && !matches.some((b) => String(b.id) === String(chosenRecord.id))
+      ? [chosenRecord, ...matches]
+      : matches
   const [quote, setQuote] = useState(null)
   const [quoteError, setQuoteError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -43,7 +64,7 @@ export default function LoanNew() {
   const product = products.data?.find((p) => String(p.id) === String(form.product_id))
   // The amount is entered in the product's currency: a ZWG product lends ZWG.
   const currency = productCurrency(product)
-  const borrower = borrowers.data?.find((b) => String(b.id) === String(form.borrower_id))
+  const borrower = options.find((b) => String(b.id) === String(form.borrower_id))
   const heldGuarantors = borrower?.guarantors || []
   const chosen = guarantorIds ?? heldGuarantors.map((g) => g.id)
   const set = (key) => (event) => {
@@ -100,15 +121,29 @@ export default function LoanNew() {
     }
   }
 
-  if (borrowers.loading || products.loading) return <Loading what="Loading borrowers and products" />
+  if ((found.loading && !found.data) || products.loading) {
+    return <Loading what="Loading borrowers and products" />
+  }
 
   return (
     <>
       <PageHeader title="New loan application" />
-      <ErrorBanner error={borrowers.error || products.error} />
+      <ErrorBanner error={found.error || products.error} />
 
       <div className="grid cols-2" style={{ alignItems: 'start' }}>
         <form className="card" onSubmit={onSubmit}>
+          <Field
+            label="Find a borrower"
+            type="search"
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+            placeholder="Name, borrower number, national ID or phone"
+            hint={
+              searchFor.length >= 2
+                ? `${matches.length === 50 ? 'The first 50' : matches.length} matching`
+                : 'The newest borrowers are listed; type two letters or more to search them all.'
+            }
+          />
           <Field
             as="select"
             label="Borrower"
@@ -117,7 +152,7 @@ export default function LoanNew() {
             onChange={set('borrower_id')}
           >
             <option value="">Select a borrower</option>
-            {(borrowers.data || []).map((b) => (
+            {options.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.borrower_no} - {b.first_name} {b.last_name}
                 {b.kyc_verified ? '' : ' (KYC pending)'}

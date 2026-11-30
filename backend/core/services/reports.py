@@ -48,6 +48,14 @@ def active_loans(branch_id=None, *, with_schedule: bool = True) -> list[Loan]:
     return list(qs)
 
 
+# Every flow on the dashboard is in the organisation's currency, as the book and
+# the arrears on the same page already are. A transaction at its own (spot) rate,
+# which the ledger's cash leg used; an instalment at its loan's booked rate.
+TXN_RATE = Coalesce(F("fx_rate"), F("loan__fx_rate"))
+INST_RATE = F("loan__fx_rate")
+DUE_IN_BASE = (F("principal_due") + F("interest_due")) * INST_RATE
+
+
 def _sum(queryset, expression) -> Decimal:
     value = queryset.aggregate(total=Coalesce(Sum(expression, output_field=_money),
                                               Value(ZERO, output_field=_money)))["total"]
@@ -83,7 +91,7 @@ def dashboard(as_of: date | None = None, branch_id=None) -> dict:
     due_to_date = _sum(
         inst_scope.filter(loan__status__in=[LoanStatus.ACTIVE, LoanStatus.CLOSED],
                           due_date__gte=month_start, due_date__lte=as_of),
-        F("principal_due") + F("interest_due"))
+        DUE_IN_BASE)
     # Last month, so the tiles can say which way things moved. Flows compare
     # like-for-like: the 5th of this month against the 1st-5th of last month, not
     # against all of it, or every month would open with a "fall" of nearly 100%.
@@ -149,12 +157,12 @@ def _month_flows(txn_scope, inst_scope, start: date, end: date, *,
     if until is not None:
         flows = flows.filter(txn_date__lte=until)
     disb = _sum(flows.filter(txn_type=TxnType.DISBURSEMENT),
-                "principal_component") if with_disbursed else ZERO
-    coll = _sum(flows.filter(txn_type=TxnType.REPAYMENT, reversed=False), "amount")
+                F("principal_component") * TXN_RATE) if with_disbursed else ZERO
+    coll = _sum(flows.filter(txn_type=TxnType.REPAYMENT, reversed=False), F("amount") * TXN_RATE)
     due = _sum(
         inst_scope.filter(loan__status__in=[LoanStatus.ACTIVE, LoanStatus.CLOSED],
                           due_date__gte=start, due_date__lt=end),
-        F("principal_due") + F("interest_due")) if with_due else ZERO
+        DUE_IN_BASE) if with_due else ZERO
     return disb, coll, due
 
 
@@ -249,14 +257,17 @@ def monthly_series(as_of: date, months: int = 12, branch_id=None) -> list[dict]:
     due_rows = (inst_scope
                 .annotate(month=TruncMonth("due_date"))
                 .values("month")
-                .annotate(total=Sum(F("principal_due") + F("interest_due"), output_field=_money))
+                .annotate(total=Sum(DUE_IN_BASE, output_field=_money))
                 .order_by("month"))
+    # Disbursed is the principal advanced, as the tile counts it, not the cash
+    # paid out after fees.
     rows = (scope
             .filter(txn_date__gte=start, txn_date__lte=as_of, reversed=False,
                     txn_type__in=[TxnType.DISBURSEMENT, TxnType.REPAYMENT])
             .annotate(month=TruncMonth("txn_date"))
             .values("txn_type", "month")
-            .annotate(total=Sum("amount", output_field=_money))
+            .annotate(disbursed=Sum(F("principal_component") * TXN_RATE, output_field=_money),
+                      collected=Sum(F("amount") * TXN_RATE, output_field=_money))
             .order_by("month"))
 
     series: dict[str, dict] = {}
@@ -268,7 +279,7 @@ def monthly_series(as_of: date, months: int = 12, branch_id=None) -> list[dict]:
         key = row["month"].strftime("%Y-%m")
         if key in series:
             field = "disbursed" if row["txn_type"] == TxnType.DISBURSEMENT else "collected"
-            series[key][field] = q(Decimal(row["total"] or 0))
+            series[key][field] = q(Decimal(row[field] or 0))
     for row in due_rows:
         key = row["month"].strftime("%Y-%m")
         if key in series:
@@ -277,7 +288,7 @@ def monthly_series(as_of: date, months: int = 12, branch_id=None) -> list[dict]:
     # tile is; its whole month's dues stay in `due` for the table.
     current = as_of.strftime("%Y-%m")
     due_to_date = _sum(inst_scope.filter(due_date__gte=as_of.replace(day=1), due_date__lte=as_of),
-                       F("principal_due") + F("interest_due"))
+                       DUE_IN_BASE)
     for point in series.values():
         partial = point["month"] == current
         due = q(due_to_date) if partial else point["due"]
@@ -567,13 +578,15 @@ def officer_performance(branch_id=None) -> list[dict]:
         key_fn=lambda l: l.officer_id,
         label_fn=lambda l: l.officer.full_name if l.officer else "Unassigned",
     )
-    # Originations count the whole book, not only what is still running.
+    # Originations count the whole book, not only what is still running; within
+    # the branch asked for, as the other columns are.
+    book = Loan.objects.filter(branch_id=branch_id) if branch_id else Loan.objects.all()
     originated = {r["officer_id"]: r["n"]
-                  for r in Loan.objects.values("officer_id").annotate(n=Count("id"))}
+                  for r in book.values("officer_id").annotate(n=Count("id"))}
     # In the organisation's currency, as every other column here is: summing raw
     # principal added ZWG to USD.
     disbursed: dict = {}
-    for loan in Loan.objects.filter(disbursement_date__isnull=False).only(
+    for loan in book.filter(disbursement_date__isnull=False).only(
             "officer_id", "principal", "fx_rate"):
         disbursed[loan.officer_id] = (disbursed.get(loan.officer_id, ZERO)
                                       + to_base(loan.principal, loan.fx_rate or 1))

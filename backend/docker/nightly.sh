@@ -64,12 +64,23 @@ backup() {
     "${sql[@]}" -Q "RESTORE VERIFYONLY FROM DISK = N'$file' WITH CHECKSUM;" || {
         echo "RESTORE VERIFYONLY failed: this backup is NOT restorable"; return 1; }
 
-    # Borrower documents live on disk, not in the database.
+    # Borrower documents live on disk, not in the database. A failed archive (a
+    # full disk) fails the step, and the partial file is not kept as if it were one.
     if [ -n "$(ls -A "$MEDIA_DIR" 2>/dev/null)" ]; then
-        tar -czf "/backups/media-$stamp.tar.gz" -C "$MEDIA_DIR" . && echo "Wrote media-$stamp.tar.gz"
+        if tar -czf "/backups/media-$stamp.tar.gz" -C "$MEDIA_DIR" .; then
+            echo "Wrote media-$stamp.tar.gz"
+        else
+            echo "Archiving the borrower documents FAILED"
+            rm -f "/backups/media-$stamp.tar.gz"
+            return 1
+        fi
     else
         echo "No borrower documents; nothing to copy."
     fi
+
+    # Read by the go-live checklist (the backend mounts /backups read-only): the
+    # date of the last backup that was taken, verified and archived in full.
+    printf '%s %s\n' "$(date +%Y-%m-%d)" "$(basename "$file")" > /backups/last-good-backup
 
     if [ "$RETENTION_DAYS" -gt 0 ]; then
         find /backups -maxdepth 1 -type f \( -name '*.bak' -o -name 'media-*.tar.gz' \) \

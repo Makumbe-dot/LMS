@@ -171,15 +171,26 @@ AUTH_PASSWORD_VALIDATORS = [
      "OPTIONS": {"user_attributes": ("username", "full_name", "email")}},
 ]
 
+# Django's admin at /admin/. Off when DEBUG is off unless asked for: its sign-in
+# runs none of the API's controls (lockout, throttle, two-factor, temporary
+# passwords, revocation) and writes nothing to the audit log, so on a public
+# server it is a second, weaker front door. ADMIN_ENABLED=1 turns it on.
+ADMIN_ENABLED = env_bool("ADMIN_ENABLED", DEBUG)
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         # Not simplejwt's own class: this one rejects a token whose version claim
         # no longer matches the user's, which is what makes revocation immediate.
         "core.authentication.RevocableJWTAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
-    ],
+    ]
+    # A session (the admin's, or the browsable API's) only in development: it is
+    # not revoked by "sign out everywhere", knows nothing of must_change_password,
+    # and was never asked for a two-factor code.
+    + (["rest_framework.authentication.SessionAuthentication"] if DEBUG else []),
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
-    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"]
+    # Money as a decimal string in every response, not only those built by a
+    # serializer: see core/renderers.py.
+    "DEFAULT_RENDERER_CLASSES": ["core.renderers.MoneyJSONRenderer"]
     + (["rest_framework.renderers.BrowsableAPIRenderer"] if DEBUG else []),
     "EXCEPTION_HANDLER": "core.exceptions.detail_exception_handler",
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -222,6 +233,22 @@ SIMPLE_JWT = {
     "USER_ID_FIELD": "id",
     "USER_ID_CLAIM": "user_id",
     "SIGNING_KEY": env("JWT_SIGNING_KEY", "") or SECRET_KEY,
+}
+
+# ---------------------------------------------------------------- cache
+# The rate limits and the "forgot password" cool-down count in the cache. Django's
+# default keeps a separate count in each process, so behind gunicorn's three
+# workers every limit was three times looser than set. A table in the database is
+# shared by every worker and needs nothing more on the server; the table is made
+# by migration 0047. Redis can replace it later through CACHE_BACKEND and
+# CACHE_LOCATION, without a code change.
+CACHES = {
+    "default": {
+        "BACKEND": env("CACHE_BACKEND", "django.core.cache.backends.db.DatabaseCache"),
+        "LOCATION": env("CACHE_LOCATION", "lms_cache"),
+        "TIMEOUT": 3600,
+        "OPTIONS": {"MAX_ENTRIES": 20000},
+    }
 }
 
 # ---------------------------------------------------------------- cors

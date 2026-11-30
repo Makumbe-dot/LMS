@@ -1,5 +1,5 @@
 """Portfolio reports. Every listing report also serves CSV via ?fmt=csv."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -11,7 +11,7 @@ from rest_framework.response import Response
 
 from ..audit import audit
 from ..exceptions import BusinessRuleError
-from ..models import SECRET_KINDS, AuditLog, Notification
+from ..models import SECRET_KINDS, AuditLog, Loan, Notification
 from ..permissions import CanCash, CanMessages, CanSupervise, IsAdmin
 from ..serializers import (
     NOTIFICATION_STATUS_CHOICES,
@@ -28,6 +28,7 @@ from ..services import loanbook
 from ..services import notifications as notify
 from ..services import reports as rpt
 from ..services.amortisation import add_months
+from ..services.fx import to_base
 from ..services.penalties import accrue_penalties
 from .helpers import table_response, wants_table, paginate, paginate_list, parse_date, parse_int
 
@@ -59,9 +60,15 @@ def par(request):
         return table_response(request, rows, "portfolio_at_risk")
     if "page" not in request.query_params:
         return Response(rows)
+    # In the organisation's currency, each loan at its booked rate, as the page
+    # shows them: a ZWG loan's figures are not dollars.
+    rates = dict(Loan.objects.filter(id__in=[r["loan_id"] for r in rows])
+                 .values_list("id", "fx_rate"))
     return Response(paginate_list(request, rows, extra={
-        "arrears_total": sum((r["arrears_amount"] for r in rows), Decimal("0")),
-        "principal_total": sum((r["principal_outstanding"] for r in rows), Decimal("0")),
+        "arrears_total": sum((to_base(r["arrears_amount"], rates.get(r["loan_id"]))
+                              for r in rows), Decimal("0")),
+        "principal_total": sum((to_base(r["principal_outstanding"], rates.get(r["loan_id"]))
+                                for r in rows), Decimal("0")),
     }))
 
 
@@ -74,7 +81,9 @@ def arrears_ageing(request):
 @api_view(["GET"])
 def collections_due(request):
     start = parse_date(request, "start", date.today().replace(day=1))
-    end = parse_date(request, "end", add_months(start, 1))
+    # The day before the same date next month: the end is inclusive, and the 1st
+    # of next month belongs to next month's schedule, not to this one as well.
+    end = parse_date(request, "end", add_months(start, 1) - timedelta(days=1))
     if end < start:
         raise BusinessRuleError("end must be on or after start")
     rows = rpt.collections_due(start, end)
@@ -173,7 +182,9 @@ def branch_performance(request):
 def payroll(request):
     """The deduction schedule to send an employer for a pay period."""
     start = parse_date(request, "start", date.today().replace(day=1))
-    end = parse_date(request, "end", add_months(start, 1))
+    # The day before the same date next month: the end is inclusive, and the 1st
+    # of next month belongs to next month's schedule, not to this one as well.
+    end = parse_date(request, "end", add_months(start, 1) - timedelta(days=1))
     if end < start:
         raise BusinessRuleError("end must be on or after start")
     rows = rpt.payroll_deduction(start, end, request.query_params.get("employer"),
@@ -340,7 +351,8 @@ def spreadsheet(request, kind: str):
     fmt = request.query_params.get("fmt")
     if fmt == "xlsx":
         org = OrganisationSetting.load()
-        note = [f"{org.name} · as at {date.today().isoformat()} · amounts in {org.currency}"]
+        note = [f"{org.name} · as at {date.today().isoformat()} · amounts in {org.currency} "
+                "unless the row's currency says otherwise"]
         return xlsx_response([Sheet(title, rows, title, note)], file_name)
     if fmt == "csv":
         return table_response(request, rows, file_name)

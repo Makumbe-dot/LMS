@@ -4,6 +4,7 @@
 /api/schema     the OpenAPI document, for generating a client
 /api/docs       a browsable reference built from it
 /admin/         Django admin, handy for poking at SQL Server rows through a UI
+                (development only, unless ADMIN_ENABLED=1; see settings)
 /               the built React SPA (frontend/dist), when it has been built
 """
 from django.conf import settings
@@ -41,8 +42,9 @@ urlpatterns = [
     path("api/redoc", SpectacularRedocView.as_view(url_name="schema",
                                                    permission_classes=[]), name="redoc"),
     path("api/", include("core.urls")),
-    path("admin/", admin.site.urls),
 ]
+if settings.ADMIN_ENABLED:
+    urlpatterns.append(path("admin/", admin.site.urls))
 
 # Serve the SPA and its hashed assets straight from frontend/dist. In a real
 # deployment a web server or CDN would do this instead.

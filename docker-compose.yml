@@ -44,6 +44,9 @@ services:
       # production (10 GB per database). Or a product key, if you have one.
       MSSQL_PID: ${MSSQL_PID:-Developer}
       MSSQL_COLLATION: SQL_Latin1_General_CP1_CI_AS
+      # Not used by SQL Server: read by the pre-release backup in deploy/release.sh,
+      # which runs inside this container, so it backs up the database in use.
+      DB_NAME: ${DB_NAME:-LMS}
     volumes:
       - sqldata:/var/opt/mssql
       - backups:/backups
@@ -89,6 +92,8 @@ services:
       MSSQL_SA_PASSWORD: ""
     volumes:
       - media:/app/backend/media
+      # Read-only, for the go-live checklist's "recent backup" check.
+      - backups:/backups:ro
     depends_on:
       db-init:
         condition: service_completed_successfully
@@ -128,9 +133,11 @@ services:
     volumes:
       - media:/app/backend/media:ro
       - backups:/backups
+    # On the database, not the API: a night after a release that left the backend
+    # unwell is exactly the night the backup must still be taken.
     depends_on:
-      backend:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
 
 volumes:
   sqldata:

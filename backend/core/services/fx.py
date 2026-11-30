@@ -329,6 +329,12 @@ def revalue(as_of: date | None, user: User | None, narration: str | None = None)
 
     as_of = as_of or date.today()
     periods.assert_open(as_of, "This revaluation")
+    # One run at a time: the nightly job and a click on the Currencies page at the
+    # same moment would each plan from the old rates and both post the movement,
+    # doubling it. The second waits here, then plans from the rates the first
+    # left, and finds nothing to move.
+    OrganisationSetting.load()
+    OrganisationSetting.objects.select_for_update().filter(pk=1).values_list("pk", flat=True).first()
     plan = preview(as_of)
     if plan["missing_rates"]:
         raise BusinessRuleError(

@@ -47,7 +47,9 @@ def saved_views(request):
     body = SavedViewSerializer(data=request.data)
     body.is_valid(raise_exception=True)
     data = body.validated_data
-    if mine.filter(page=data["page"]).count() >= MAX_PER_PAGE:
+    # Saving over an existing name adds nothing, so the limit does not apply.
+    if (not mine.filter(page=data["page"], name=data["name"]).exists()
+            and mine.filter(page=data["page"]).count() >= MAX_PER_PAGE):
         raise BusinessRuleError(f"At most {MAX_PER_PAGE} saved views a page; delete one first")
     view, _ = SavedView.objects.update_or_create(
         user=request.user, page=data["page"], name=data["name"],

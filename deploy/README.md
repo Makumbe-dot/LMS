@@ -173,7 +173,11 @@ the health check, and only then points `current` at the new release.
 ssh deploy@SERVER_IP /opt/lms/releases/<older-stamp>/deploy/release.sh
 ```
 
-If the newer release ran migrations, restore its pre-deploy backup first (below).
+If the newer release ran migrations, the older code must not meet the newer schema.
+Stop the app, restore the pre-deploy backup with the restore command below (without
+its last line, `dc up -d`), then run the older release's `release.sh` as above. Do
+not start the app again from `current`: that is still the newer release, and its
+backend would run its migrations on the database you just restored.
 
 **A private GitHub repository.** The server needs read access of its own, a
 deploy key that can read this one repository and nothing else:
@@ -202,13 +206,14 @@ dc exec backend python manage.py go_live_check
 through SSH: `ssh -L 1433:127.0.0.1:1433 deploy@SERVER_IP`, then connect SSMS to
 `localhost,1433` as `sa` (password in `/opt/lms/shared/.env`).
 
-**Restore a backup** (the app stops while it runs):
+**Restore a backup** (the app stops while it runs). The database is the one
+`DB_NAME` names in `/opt/lms/shared/.env` (`LMS` unless you changed it):
 
 ```bash
 dc stop backend frontend
 dc exec sqlserver bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b \
-  -Q "RESTORE DATABASE [LMS] FROM DISK = N'"'"'/backups/LMS-YYYYMMDD-HHMMSS.bak'"'"' WITH REPLACE"'
-dc up -d
+  -Q "RESTORE DATABASE [$DB_NAME] FROM DISK = N'"'"'/backups/LMS-YYYYMMDD-HHMMSS.bak'"'"' WITH REPLACE"'
+dc up -d          # for a rollback, run the older release's release.sh instead
 ```
 
 From off-site: `docker run --rm -v lms_backups:/backups -v /opt/lms/shared/rclone:/config/rclone rclone/rclone copy offsite-crypt:lms/LMS-YYYYMMDD-HHMMSS.bak /backups`,

@@ -1093,7 +1093,10 @@ export default function LoanDetail() {
         >
           <p className="muted">
             Disbursing generates the amortisation schedule and posts the advance net of the{' '}
-            {lmoney((num(loan.admin_fee) ?? 0) + (num(loan.insurance_fee) ?? 0))} upfront fees.
+            {lmoney(
+              (num(loan.admin_fee) ?? 0) + (num(loan.insurance_fee) ?? 0) + (num(loan.other_charges) ?? 0),
+            )}{' '}
+            upfront fees and charges.
           </p>
           <PeriodNotice date={today()} />
           <div className="grid cols-2">
@@ -1443,6 +1446,11 @@ export default function LoanDetail() {
               ['Principal outstanding', lmoney(settlement.principal_outstanding)],
               ['Interest accrued to date', lmoney(settlement.interest_accrued)],
               ['Penalties outstanding', lmoney(settlement.penalties_outstanding)],
+              // Part of the settlement figure, so shown when there is any: without
+              // it the lines did not add up to the figure.
+              ...((num(settlement.charges_outstanding) ?? 0) > 0
+                ? [['Charges outstanding', lmoney(settlement.charges_outstanding)]]
+                : []),
               [
                 'Interest rebate',
                 <span key="r" className="tag-ok">

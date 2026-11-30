@@ -42,7 +42,18 @@ SQL
 fi
 
 echo "== starting"
-compose up -d --remove-orphans
+# `up` itself fails when the backend does not turn healthy in time (a long
+# migration, a crash): say why before stopping, rather than one line from Compose.
+compose up -d --remove-orphans || {
+    echo "The release did not start. Recent output:" >&2
+    compose ps >&2
+    compose logs --tail 80 db-init backend >&2
+    echo "To go back: run the previous release's deploy/release.sh (see deploy/README.md)." >&2
+    exit 1
+}
+# nginx looks the backend's address up once, when it starts; a backend recreated
+# under an unchanged frontend may have a new one.
+compose restart frontend >/dev/null
 
 # Answering through nginx on the server itself, with the production host name,
 # over "HTTPS" as Cloudflare would ask. The first start creates the database and

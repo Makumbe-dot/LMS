@@ -55,6 +55,22 @@ def open_account(borrower: Borrower, product: SavingsProduct, user: User,
     return account
 
 
+def _lock(account: SavingsAccount) -> SavingsAccount:
+    """Hold the account's row until the transaction ends, and re-read it.
+
+    Every movement reads the balance, works out the new one in Python and writes
+    it back, so without the lock two movements at once each start from the same
+    balance and the second silently overwrites the first: a deposit vanishes from
+    the balance while its credit to 2000 stays, or two withdrawals both pass the
+    available-balance check. The interest run is the worst case, since it walks a
+    list of accounts loaded when it started.
+    """
+    fresh = SavingsAccount.objects.select_for_update().get(pk=account.pk)
+    for field in ("balance", "status", "last_interest_date", "closed_on"):
+        setattr(account, field, getattr(fresh, field))
+    return account
+
+
 def _post(account: SavingsAccount, user: User, kind: str, amount: Decimal,
           txn_date: date | None, method: str | None, reference: str | None,
           narration: str | None, signed: Decimal,
@@ -86,6 +102,7 @@ def _post(account: SavingsAccount, user: User, kind: str, amount: Decimal,
 def deposit(account: SavingsAccount, user: User, amount: Decimal, txn_date: date | None = None,
             method: str | None = None, reference: str | None = None,
             narration: str | None = None) -> SavingsTransaction:
+    _lock(account)
     if account.status == SavingsStatus.CLOSED:
         raise BusinessRuleError(f"Account {account.account_no} is closed")
     amount = q(Decimal(amount))
@@ -102,6 +119,7 @@ def deposit(account: SavingsAccount, user: User, amount: Decimal, txn_date: date
 def withdraw(account: SavingsAccount, user: User, amount: Decimal, txn_date: date | None = None,
              method: str | None = None, reference: str | None = None,
              narration: str | None = None) -> SavingsTransaction:
+    _lock(account)
     if account.status != SavingsStatus.ACTIVE:
         raise BusinessRuleError(f"Account {account.account_no} is {account.status}")
     if not account.product.allow_withdrawals:
@@ -120,8 +138,16 @@ def withdraw(account: SavingsAccount, user: User, amount: Decimal, txn_date: dat
 @db_transaction.atomic
 def reverse(account: SavingsAccount, stxn: SavingsTransaction, user: User,
             narration: str) -> SavingsTransaction:
+    _lock(account)
+    # Re-read under the account's lock, so two reversals at once cannot both see
+    # it unreversed.
+    stxn.refresh_from_db(fields=["reversed"])
     if stxn.reversed:
         raise BusinessRuleError("That movement has already been reversed")
+    if account.status == SavingsStatus.CLOSED:
+        # The balance would come back onto an account nothing can move it out of.
+        raise BusinessRuleError(
+            f"Account {account.account_no} is closed; a movement on it can no longer be reversed")
     if stxn.txn_type not in (SavingsTxnType.DEPOSIT, SavingsTxnType.WITHDRAWAL):
         raise BusinessRuleError("Only deposits and withdrawals can be reversed")
 
@@ -143,6 +169,7 @@ def reverse(account: SavingsAccount, stxn: SavingsTransaction, user: User,
 @db_transaction.atomic
 def close_account(account: SavingsAccount, user: User, narration: str | None = None) -> SavingsAccount:
     """Pay out whatever is left, then close."""
+    _lock(account)
     if account.status == SavingsStatus.CLOSED:
         raise BusinessRuleError("That account is already closed")
     if account.balance < 0:
@@ -179,6 +206,12 @@ def accrue_interest(as_of: date | None = None, account: SavingsAccount | None = 
             continue
 
         with db_transaction.atomic():
+            # The list was read when the run started; a deposit since then must
+            # not be overwritten by the balance as it stood.
+            _lock(acc)
+            if acc.status != SavingsStatus.ACTIVE or (
+                    acc.last_interest_date and add_months(acc.last_interest_date, 1) > as_of):
+                continue
             if product.interest_rate_pct_pa > 0 and acc.balance > 0:
                 interest = q(acc.balance * product.interest_rate_pct_pa / 100 / 12)
                 if interest > 0:

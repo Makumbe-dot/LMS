@@ -459,7 +459,10 @@ def close_period(year: int, month: int, user: User | None, note: str | None = No
         "closed_at": timezone.now().isoformat(),
         "range": [start.isoformat(), end.isoformat()],
         "trial_balance": balance["rows"],
-        "reconciliation": checks["checks"][-1]["detail"],
+        # The ledger-against-the-book check by name, not by position: other checks
+        # have been added after it.
+        "reconciliation": next((c["detail"] for c in checks["checks"]
+                                if c["key"] == "ledger_agrees_with_the_book"), None),
         "checks": [{k: c[k] for k in ("key", "passed", "detail")} for c in checks["checks"]],
     }, default=str)
     period.save()

@@ -80,7 +80,7 @@ def _period(data) -> str:
 # ---------------------------------------------------------------- Excel
 def loan_statement_xlsx(data: dict, loan) -> HttpResponse:
     org = _org()
-    currency = org.currency
+    currency = data.get("currency") or org.currency   # the loan's own currency
     notes = [
         f"{org.name} · {data['borrower']} ({data['borrower_no']}, ID {data['national_id']})",
         f"{data['product']}: {currency} {_money(data['principal'])} at {data['rate_pct']}% a month "
@@ -633,7 +633,7 @@ def loan_statement_pdf(data: dict) -> HttpResponse:
     from reportlab.platypus import KeepTogether, Spacer
 
     org = _org()
-    cur = org.currency
+    cur = data.get("currency") or org.currency   # the loan's own currency
     styles = _styles()
     _, Progress = _flowables()
 

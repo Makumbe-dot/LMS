@@ -57,9 +57,18 @@ def _validate_text(text: str) -> str:
     if len(text) > 1000:
         raise BusinessRuleError("At most 1,000 characters")
     try:
-        names = {n for _, n, _, _ in Formatter().parse(text) if n is not None}
+        fields = [(n, spec, conv) for _, n, spec, conv in Formatter().parse(text) if n is not None]
     except ValueError as exc:
         raise BusinessRuleError(f"The message cannot be read: {exc}")
+    names = {n for n, _, _ in fields}
+    # Every value arrives already written out ("1,234.50", "5 Dec 2026"), so a
+    # format or conversion such as {outstanding:,.2f} has nothing to work on and
+    # would fail when the message is put together.
+    shaped = sorted({n for n, spec, conv in fields if spec or conv})
+    if shaped:
+        raise BusinessRuleError(
+            "Write placeholders plainly, with nothing after the name: "
+            + ", ".join("{" + n + "}" for n in shaped))
     unknown = sorted(names - set(PLACEHOLDERS))
     if unknown:
         raise BusinessRuleError("Unknown placeholder " + ", ".join("{" + n + "}" for n in unknown)
@@ -130,8 +139,13 @@ def _route(borrower, channel: str) -> tuple[str | None, str | None]:
         return NotificationChannel.EMAIL, borrower.email.strip()
     if not borrower.phone:
         return None, "no phone number"
-    return (NotificationChannel.WHATSAPP if channel == "whatsapp" else NotificationChannel.SMS,
-            borrower.phone)
+    from .gateways import whatsapp_enabled
+
+    # With WhatsApp switched off, a WhatsApp bulk message goes by SMS, as every
+    # other WhatsApp message then does; the preview counts it that way too.
+    if channel == "whatsapp" and whatsapp_enabled():
+        return NotificationChannel.WHATSAPP, borrower.phone
+    return NotificationChannel.SMS, borrower.phone
 
 
 def preview(spec: dict, channel: str, text: str) -> dict:

@@ -118,6 +118,12 @@ export function monthName(yearMonth) {
 }
 
 /** Add months to an ISO date string, clamping to month end. */
+/** The last day of the month that starts at `firstIso`: an inclusive period end. */
+export function monthEndIso(firstIso) {
+  const [y, m] = firstIso.split('-').map(Number)
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+}
+
 export function addMonthsIso(iso, months) {
   const [y, m, d] = iso.split('-').map(Number)
   const target = new Date(Date.UTC(y, m - 1 + months, 1))

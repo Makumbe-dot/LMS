@@ -7,7 +7,7 @@ import { useToast } from '../components/Toast.jsx'
 import { ExportButtons, ErrorBanner, Loading, PageHeader } from '../components/ui.jsx'
 import { qs } from '../lib/api.js'
 import { useOrg } from '../lib/org.jsx'
-import { addMonthsIso, firstOfMonth, fmt, money, num, plural } from '../lib/format.js'
+import { firstOfMonth, monthEndIso, fmt, money, num, plural } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 /** The deduction schedule to send an employer for a pay period. */
@@ -16,7 +16,8 @@ export default function Payroll() {
   const { toastError } = useToast()
   const { activeBranches } = useOrg()
   const [start, setStart] = useState(firstOfMonth())
-  const [end, setEnd] = useState(addMonthsIso(firstOfMonth(), 1))
+  // Inclusive: the 1st of next month belongs to next month's schedule.
+  const [end, setEnd] = useState(monthEndIso(firstOfMonth()))
   const [employer, setEmployer] = useState('')
   const [branchId, setBranchId] = useState('')
 

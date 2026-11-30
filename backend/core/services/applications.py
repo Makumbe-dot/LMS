@@ -41,9 +41,15 @@ def _money(value, label) -> Decimal:
         amount = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
         raise BusinessRuleError(f"{label}: a number")
+    if not amount.is_finite():
+        raise BusinessRuleError(f"{label}: a number")
     if amount <= 0:
         raise BusinessRuleError(f"{label}: more than nothing")
-    return amount
+    # The column holds twelve digits before the point; past that the database
+    # refuses the row, which would come back as a server error.
+    if amount >= Decimal("1e12"):
+        raise BusinessRuleError(f"{label}: that is too large")
+    return amount.quantize(Decimal("0.01"))
 
 
 def _loan_terms(data: dict) -> dict:
@@ -74,12 +80,17 @@ def submit_public(data: dict, client_address: str = "") -> OnlineApplication:
     if not data.get("consent"):
         raise BusinessRuleError("Please agree to be contacted and checked before applying")
     fields = {}
-    for key, label in (("first_name", "First name"), ("last_name", "Surname"),
-                       ("national_id", "National ID"), ("phone", "Mobile number")):
+    # Each to the length of its column, so an over-long entry is refused with a
+    # reason rather than by the database.
+    for key, label, longest in (("first_name", "First name", 80), ("last_name", "Surname", 80),
+                                ("national_id", "National ID", 40),
+                                ("phone", "Mobile number", 30)):
         value = (data.get(key) or "").strip()
         if not value:
             raise BusinessRuleError(f"{label} is required")
-        fields[key] = value[:80]
+        if len(value) > longest:
+            raise BusinessRuleError(f"{label}: at most {longest} characters")
+        fields[key] = value
     if len(re.sub(r"\D", "", fields["phone"])) < 9:
         raise BusinessRuleError("Mobile number: give the whole number, e.g. 0771 234 567")
     email = (data.get("email") or "").strip()

@@ -77,11 +77,17 @@ export default function Payouts() {
               className="btn primary"
               disabled={busy || !pendingWallet.length}
               onClick={() =>
-                act(post('/api/payouts/send-mobile'), (r) =>
-                  r.live
-                    ? `${plural(r.sent, 'payout')} sent by mobile money${r.failed ? `, ${r.failed} failed` : ''}`
-                    : `${plural(r.sent, 'payout')} recorded only: no mobile-money service is connected yet`,
-                )
+                act(post('/api/payouts/send-mobile'), (r) => {
+                  const unanswered = r.unconfirmed
+                    ? `; ${plural(r.unconfirmed, 'payout')} got no answer from the provider: check them before trying again`
+                    : ''
+                  if (r.live) {
+                    return `${plural(r.sent, 'payout')} sent by mobile money${r.failed ? `, ${r.failed} failed` : ''}${unanswered}`
+                  }
+                  return data?.test_mode
+                    ? `${plural(r.sent, 'payout')} recorded only: test mode is on, so no money was sent`
+                    : `${plural(r.sent, 'payout')} recorded only: no mobile-money service is connected yet`
+                })
               }
             >
               <Icon name="phone" size={15} />
@@ -93,7 +99,13 @@ export default function Payouts() {
 
       {/* Something to set up, not a failure, so the amber notice; and in plain
           words, since the setting's name means nothing to the people who read it. */}
-      {data && !data.live ? (
+      {data && !data.live && data.test_mode ? (
+        <div className="banner warn" role="status">
+          <strong>Test mode is on: mobile-money payouts are only being recorded, not sent. </strong>
+          No money moves to a wallet from here until test mode is switched off for going live.
+          Bank payouts work now, through the bank file.
+        </div>
+      ) : data && !data.live ? (
         <div className="banner warn" role="status">
           <strong>Mobile-money payouts are only being recorded, not sent. </strong>
           No mobile-money service (EcoCash, OneMoney or an aggregator) is connected yet, so no money

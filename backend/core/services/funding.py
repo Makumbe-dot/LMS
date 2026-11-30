@@ -258,28 +258,39 @@ def accrue_interest(as_of: date | None = None, facility: FundingFacility | None 
     debt, and the 2110-versus-facilities check would still read OK because both
     sides would be wrong together.
 
-    A month that falls in a closed accounting period is SKIPPED and NAMED in the
-    result rather than posted or silently dropped. Refusing the whole run would make
-    a book with any closed period un-accruable forever; posting anyway would defeat
-    the close. Naming them is the only answer that neither loses the interest
-    quietly nor breaks the close — reopen the period to pick it up.
+    A month that falls in a closed accounting period is posted LATE, on the first
+    date still open, and NAMED in the result. Refusing the whole run would make a
+    book with any closed period un-accruable forever; posting into the month would
+    defeat the close. Skipping it (as this once did) lost the interest for good:
+    the cursor moved past it, so reopening the period and running again found
+    nothing to do, and 2110 is a control account no manual journal may correct.
 
     `last_accrual_date` is stamped whether or not anything was posted, so a
     zero-rate facility is not rescanned from its start date every night.
     """
     as_of = as_of or date.today()
-    facilities = ([facility] if facility is not None
-                  else list(FundingFacility.objects.filter(closed_on__isnull=True)))
+    # A late month posts on the first open date, which must not lie after the run.
+    periods.assert_open(as_of, "Interest on borrowings")
+    ids = ([facility.pk] if facility is not None
+           else list(FundingFacility.objects.filter(closed_on__isnull=True)
+                     .values_list("pk", flat=True)))
 
     accrued_total = ZERO
     touched = months_posted = 0
-    skipped: list[str] = []
-    for fac in facilities:
-        rate = Decimal(fac.interest_rate_pct_pa or 0)
+    late: list[str] = []
+    for facility_id in ids:
         posted_here = ZERO
-        # The first accrual runs from the facility's start date.
-        cursor = fac.last_accrual_date or fac.start_date
         with db_transaction.atomic():
+            # Locked and read afresh: a drawdown or repayment committed while the
+            # run works through the book must not be overwritten by a stale copy,
+            # and two runs at once (the nightly job and the button) must not both
+            # accrue the same months.
+            fac = FundingFacility.objects.select_for_update().get(pk=facility_id)
+            if fac.closed_on is not None:
+                continue
+            rate = Decimal(fac.interest_rate_pct_pa or 0)
+            # The first accrual runs from the facility's start date.
+            cursor = fac.last_accrual_date or fac.start_date
             while add_months(cursor, 1) <= as_of:
                 cursor = add_months(cursor, 1)
                 if rate <= 0 or fac.principal_outstanding <= 0:
@@ -287,11 +298,15 @@ def accrue_interest(as_of: date | None = None, facility: FundingFacility | None 
                 amount = q(fac.principal_outstanding * rate / 100 / 12)
                 if amount <= 0:
                     continue
+                on, narration = cursor, f"Interest at {rate}% a year"
                 if periods.is_closed(cursor):
-                    skipped.append(f"{fac.facility_no} {cursor.isoformat()} ({amount})")
-                    continue
-                _post(fac, None, FacilityTxnType.INTEREST_ACCRUAL, amount, cursor,
-                      None, None, f"Interest at {rate}% a year", accrued_delta=amount)
+                    on = periods.earliest_postable_date()
+                    narration = (f"Interest at {rate}% a year for the month to "
+                                 f"{cursor.isoformat()}, a closed period, posted late")
+                    late.append(f"{fac.facility_no} {cursor.isoformat()} ({amount}) "
+                                f"on {on.isoformat()}")
+                _post(fac, None, FacilityTxnType.INTEREST_ACCRUAL, amount, on,
+                      None, None, narration, accrued_delta=amount)
                 posted_here += amount
                 months_posted += 1
 
@@ -303,19 +318,26 @@ def accrue_interest(as_of: date | None = None, facility: FundingFacility | None 
             accrued_total += posted_here
             touched += 1
 
+    if facility is not None:
+        # The caller's copy, brought up to what was just posted on the locked row.
+        facility.refresh_from_db()
     return {
         "as_of": as_of.isoformat(),
         "facilities_accrued": touched,
         "months_posted": months_posted,
         "interest_accrued": q(accrued_total),
-        "months_skipped": len(skipped),
-        "skipped": skipped,
+        "months_late": len(late),
+        "late": late,
     }
 
 
 @db_transaction.atomic
 def reverse_facility_transaction(facility: FundingFacility, ftxn: FacilityTransaction,
                                  user: User | None, narration: str) -> FacilityTransaction:
+    # A closed facility is no longer accrued, revalued or repaid, so a balance put
+    # back on it would sit there untouched.
+    _assert_open_facility(facility)
+    ftxn.refresh_from_db(fields=["reversed"])
     if ftxn.reversed:
         raise BusinessRuleError("That movement has already been reversed")
     if ftxn.txn_type == FacilityTxnType.REVERSAL:
@@ -436,6 +458,8 @@ def pay_dividend(user, amount, contributor, txn_date=None, method=None, referenc
 @db_transaction.atomic
 def reverse_capital_transaction(ctxn: CapitalTransaction, user: User | None,
                                 narration: str) -> CapitalTransaction:
+    # Locked and read again, so two reversals at once cannot both see it unreversed.
+    ctxn = CapitalTransaction.objects.select_for_update().get(pk=ctxn.pk)
     if ctxn.reversed:
         raise BusinessRuleError("That movement has already been reversed")
     if ctxn.txn_type == CapitalTxnType.REVERSAL:

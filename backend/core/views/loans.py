@@ -61,7 +61,7 @@ from ..serializers import (
     WaiverSerializer,
 )
 from ..services import arrears as arrears_svc
-from ..services import payouts
+from ..services import fx, payouts
 from ..services import charges as chg
 from ..services import loans as svc
 from ..services import repayments as rep
@@ -197,7 +197,7 @@ def statement(request, loan_id: int):
 @permission_classes([CanApprove])
 def approve(request, loan_id: int):
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         svc.approve(loan, request.user)
         audit(request.user, "approve", "loan", loan.id, loan.loan_no)
     return loan_response(loan_id)
@@ -208,7 +208,7 @@ def approve(request, loan_id: int):
 def reject(request, loan_id: int):
     data = _validated(LoanDecisionSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         svc.reject(loan, request.user, data.get("reason"))
         audit(request.user, "reject", "loan", loan.id, f"{loan.loan_no}: {data.get('reason')}")
     return loan_response(loan_id)
@@ -219,7 +219,7 @@ def reject(request, loan_id: int):
 def disburse(request, loan_id: int):
     data = _validated(LoanDisburseSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         svc.disburse(loan, request.user, data.get("disbursement_date"),
                      data.get("first_instalment_date"), data["method"], data.get("reference"))
         audit(request.user, "disburse", "loan", loan.id,
@@ -235,7 +235,7 @@ def disburse(request, loan_id: int):
 def repayments(request, loan_id: int):
     data = _validated(RepaymentSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         txn = rep.post_repayment(loan, request.user, data["amount"], data.get("txn_date"),
                                  data["method"], data.get("reference"), data.get("narration"))
         audit(request.user, "repayment", "loan", loan.id,
@@ -257,7 +257,7 @@ def settlement_quote(request, loan_id: int):
 def settle(request, loan_id: int):
     data = _validated(SettleSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         result = svc.settle_early(loan, request.user, data.get("amount"), data.get("txn_date"),
                                   data["method"], data.get("reference"), data.get("narration"))
         audit(request.user, "settle_early", "loan", loan.id,
@@ -274,7 +274,7 @@ def recovery(request, loan_id: int):
     """Money collected on a loan that was already written off."""
     data = _validated(RecoverySerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         txn = svc.record_recovery(loan, request.user, data["amount"], data.get("txn_date"),
                                   data["method"], data.get("reference"), data.get("narration"))
         audit(request.user, "recovery", "loan", loan.id, f"{loan.loan_no} {txn.amount}")
@@ -303,7 +303,7 @@ def top_up(request, loan_id: int):
     if not product:
         raise NotFound("Product not found")
     with transaction.atomic():
-        old = get_loan_or_404(loan_id)
+        old = get_loan_or_404(loan_id, lock=True)
         new = svc.apply_top_up(old, product, data["principal"], data["term_months"],
                                data.get("purpose"), request.user, data.get("application_date"))
         audit(request.user, "top_up", "loan", new.id,
@@ -320,7 +320,7 @@ def raise_charge(request, loan_id: int):
     """Raise a one-off charge against a loan, settled at the counter."""
     data = _validated(ManualChargeSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         catalogue_charge = None
         name = data.get("name")
         amount = data.get("amount")
@@ -364,11 +364,9 @@ def agreement_html(loan) -> str:
         } for r in rows]
     else:
         # Not yet disbursed: show the schedule the borrower is being offered.
-        preview = svc.quote(loan.product, loan.principal, loan.term_months,
-                            loan.application_date, loan.borrower)
-        schedule = preview["schedule"]
+        schedule, offered_apr = svc.offered_schedule(loan)
         if apr is None:
-            apr = preview["apr_pct"]
+            apr = offered_apr
 
     # The day the monthly instalment falls on: the first instalment's day when there
     # is one, since an officer may have set it off the borrower's payday.
@@ -382,7 +380,8 @@ def agreement_html(loan) -> str:
         "borrower": loan.borrower,
         "org": config,
         "logo": logo_data_uri(),
-        "currency": config.currency,
+        # The loan's own: a ZWG loan's agreement is not written in dollars.
+        "currency": fx.normalise(loan.currency) or fx.base_currency(),
         "today": date.today(),
         "rate_method": "reducing balance" if loan.rate_method == "reducing" else "flat rate",
         "total_repayable": loan.principal + loan.total_interest,
@@ -437,7 +436,7 @@ def guarantors(request, loan_id: int):
     """Set which of the borrower's guarantors stand behind this loan."""
     data = _validated(LoanGuarantorsSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         chosen = svc.set_guarantors(loan, data["guarantor_ids"])
         audit(request.user, "set_guarantors", "loan", loan.id,
               f"{loan.loan_no}: {', '.join(g.full_name for g in chosen) or 'none'}")
@@ -527,7 +526,7 @@ def note_detail(request, loan_id: int, note_id: int):
 def reverse(request, loan_id: int, txn_id: int):
     data = _validated(NarrationSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         txn = Transaction.objects.filter(pk=txn_id, loan_id=loan.id).first()
         if txn is None:
             raise NotFound("Transaction not found")
@@ -542,7 +541,7 @@ def reverse(request, loan_id: int, txn_id: int):
 def waive_penalties(request, loan_id: int):
     data = _validated(WaiverSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         txn = rep.waive_penalties(loan, request.user, data["amount"], data["narration"])
         audit(request.user, "waive", "loan", loan.id,
               f"{loan.loan_no} {data['amount']}: {data['narration']}")
@@ -554,7 +553,7 @@ def waive_penalties(request, loan_id: int):
 def write_off(request, loan_id: int):
     data = _validated(NarrationSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         svc.write_off(loan, request.user, data["narration"])
         audit(request.user, "write_off", "loan", loan.id,
               f"{loan.loan_no}: {data['narration']}")
@@ -566,7 +565,7 @@ def write_off(request, loan_id: int):
 def reschedule(request, loan_id: int):
     data = _validated(RescheduleSerializer, request)
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         svc.reschedule(loan, request.user, data["new_term_months"],
                        data.get("new_interest_rate_pct"), data.get("first_instalment_date"),
                        data.get("narration") or "Loan rescheduled")
@@ -580,7 +579,7 @@ def reschedule(request, loan_id: int):
 def accrue_one(request, loan_id: int):
     as_of = parse_date(request, "as_of")
     with transaction.atomic():
-        loan = get_loan_or_404(loan_id)
+        loan = get_loan_or_404(loan_id, lock=True)
         result = accrue_penalties(as_of, loan)
         audit(request.user, "accrue_penalties", "loan", loan.id, str(result))
     return Response(result)

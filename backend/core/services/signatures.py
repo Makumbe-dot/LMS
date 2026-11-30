@@ -39,17 +39,32 @@ from . import notifications, templates
 CODE_MINUTES = 10
 MAX_ATTEMPTS = 5
 RESEND_SECONDS = 60
+# Five guesses a code and a fresh code a minute would still let someone walk the
+# million six-digit codes in time; a cap per loan per hour stops that.
+CODES_PER_HOUR = 5
 SIGNABLE = (LoanStatus.PENDING, LoanStatus.APPROVED, LoanStatus.ACTIVE)
 
 
-def fingerprint(loan: Loan) -> str:
+def fingerprint(loan: Loan, legacy: bool = False) -> str:
+    """What the borrower agreed to, as one value.
+
+    Charges count only when raised BEFORE the loan was paid out. The catalogue
+    charges frozen onto it at disbursement are already in `fees` (as
+    other_charges), and counting their rows as well made every signature on a
+    loan with product charges go stale the moment it was disbursed; a counter
+    charge raised afterwards is not part of what was signed. `legacy` gives the
+    old value (every charge row), so a signature taken under it still holds.
+    """
+    charges = loan.charges.all()
+    if loan.disbursement_date and not legacy:
+        charges = charges.filter(applied_on__lt=loan.disbursement_date)
     terms = {
         "loan_no": loan.loan_no, "borrower": loan.borrower_id, "product": loan.product_id,
         "principal": str(loan.principal), "currency": loan.currency or "",
         "rate": str(loan.interest_rate_pct), "method": loan.rate_method,
         "frequency": loan.repayment_frequency, "term": loan.term_months,
         "fees": [str(loan.admin_fee), str(loan.insurance_fee), str(loan.other_charges)],
-        "charges": sorted([c.charge_id, str(c.amount)] for c in loan.charges.all()),
+        "charges": sorted([c.charge_id, str(c.amount)] for c in charges),
         "guarantors": sorted(g.id for g in loan.guarantors.all()),
         "security": sorted(c.id for c in loan.collateral.filter(status="pledged")),
     }
@@ -63,8 +78,8 @@ def _hash(signature_id: int, code: str) -> str:
 
 def current(loan: Loan) -> LoanSignature | None:
     """The signature that holds for the loan's terms as they are now, if any."""
-    mark = fingerprint(loan)
-    return (loan.signatures.filter(status=SignatureStatus.SIGNED, fingerprint=mark)
+    marks = {fingerprint(loan), fingerprint(loan, legacy=True)}
+    return (loan.signatures.filter(status=SignatureStatus.SIGNED, fingerprint__in=marks)
             .order_by("-signed_at").first())
 
 
@@ -96,10 +111,15 @@ def send_code(loan: Loan, requested_by: User | None, channel: str = "counter") -
     latest = (LoanSignature.objects.select_for_update().filter(loan=loan)
               .order_by("-sent_at", "-id").first())
     now = timezone.now()
-    if (latest and latest.status == SignatureStatus.PENDING
-            and (now - latest.sent_at).total_seconds() < RESEND_SECONDS):
+    # Whatever became of the last code (used up by wrong guesses, expired), not
+    # only while one is pending.
+    if latest and (now - latest.sent_at).total_seconds() < RESEND_SECONDS:
         raise BusinessRuleError("A code was sent less than a minute ago; wait before sending "
                                 "another")
+    if loan.signatures.filter(sent_at__gte=now - timedelta(hours=1)).count() >= CODES_PER_HOUR:
+        raise BusinessRuleError(
+            f"{CODES_PER_HOUR} codes have been sent for this loan in the last hour; try again "
+            "later")
     loan.signatures.filter(status=SignatureStatus.PENDING).update(
         status=SignatureStatus.SUPERSEDED)
     signature = LoanSignature.objects.create(

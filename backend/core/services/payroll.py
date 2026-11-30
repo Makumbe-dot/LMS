@@ -198,6 +198,22 @@ def post(run_id: int, user: User) -> PayrollRun:
         raise BusinessRuleError("Payroll run not found")
     if run.status != PayrollRunStatus.DRAFT:
         raise BusinessRuleError("This return has already been posted")
+    # The same deductions posted twice: a corrected file checked again without
+    # discarding the first draft, or a posted return checked and posted again. A
+    # supplementary return for other employees in the same month still posts.
+    already = (PayrollRunLine.objects
+               .filter(run__status=PayrollRunStatus.POSTED, run__employer__iexact=run.employer,
+                       run__period_start__lte=run.period_end,
+                       run__period_end__gte=run.period_start,
+                       loan_id__in=run.lines.exclude(loan=None).filter(deducted__gt=0)
+                       .values("loan_id"),
+                       deducted__gt=0)
+               .select_related("run", "loan").first())
+    if already is not None:
+        raise BusinessRuleError(
+            f"{already.loan.loan_no}'s deduction from {run.employer} for this period was already "
+            f"posted with the return of {already.run.received_on:%d %b %Y} (run "
+            f"{already.run_id}). Discard this draft, or check a file without those employees.")
     total = ZERO
     for line in run.lines.select_related("loan").exclude(status=PayrollLineStatus.UNKNOWN):
         if line.deducted <= 0:

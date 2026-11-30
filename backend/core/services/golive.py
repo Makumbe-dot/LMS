@@ -130,6 +130,15 @@ def checks(request=None) -> list[dict]:
     live = [name for name, on in (("SMS", gateway["sms_delivers"]),
                                   ("WhatsApp", gateway["whatsapp_delivers"]),
                                   ("email", gateway["email_delivers"])) if on]
+    test_number = (getattr(settings, "MESSAGE_TEST_RECIPIENT", "") or "").strip()
+    out.append(_check(
+        "test_mode", "Messages", "Messages go to borrowers, not a test number",
+        FAIL if test_number else PASS,
+        (f"Test mode is on: every SMS and WhatsApp goes to {test_number} instead of the "
+         "borrower, and wallet payouts are only logged." if test_number
+         else "Test mode is off."),
+        "Remove MESSAGE_TEST_RECIPIENT (and MESSAGE_TEST_EMAIL) from the server's .env, then "
+        "restart."))
     out.append(_check(
         "channels", "Messages", "Borrowers can be reached",
         PASS if "SMS" in live else (WARN if live else FAIL),
@@ -153,8 +162,9 @@ def checks(request=None) -> list[dict]:
         "payouts", "Operations", "Mobile-money payouts reach wallets",
         PASS if mobile_money_live() else WARN,
         "Wallet payouts go to the configured provider." if mobile_money_live()
-        else "Wallet payouts are only logged; bank payouts work through the bank file.",
-        "Set PAYOUT_HTTP_URL and the provider's fields in backend/.env."))
+        else ("Test mode is on, so wallet payouts are only logged." if test_number
+              else "Wallet payouts are only logged; bank payouts work through the bank file."),
+        "Set PAYOUT_HTTP_URL and the provider's fields in the server's .env."))
 
     attention = jobs.attention()
     out.append(_check(
@@ -181,7 +191,17 @@ def checks(request=None) -> list[dict]:
 
 
 def _backup_status():
-    """From the nightly batch's own logs: when it last reported a good backup."""
+    """When the nightly batch last took a good backup.
+
+    In Docker, from the marker backend/docker/nightly.sh writes into the backups
+    volume after a verified backup; on Windows, from the nightly batch's logs.
+    """
+    marker = Path(getattr(settings, "BACKUP_STATUS_FILE", "") or "/backups/last-good-backup")
+    try:
+        stamp = marker.read_text(encoding="utf-8").split()[0]
+        return _backup_age(timezone.datetime.strptime(stamp, "%Y-%m-%d").date())
+    except (OSError, IndexError, ValueError):
+        pass
     logs = Path(settings.BASE_DIR).parent / "logs"
     newest = None
     for log in sorted(logs.glob("nightly-*.log"), reverse=True)[:14]:
@@ -193,8 +213,12 @@ def _backup_status():
             continue
     if newest is None:
         return (FAIL, "No nightly log in the last two weeks records a good backup.",
-                "Run scripts/backup_database.ps1, and check the 'LMS nightly batch' task.")
-    when = timezone.datetime.strptime(newest.stem.split("-")[1], "%Y%m%d").date()
+                "On the Docker server, check the nightly cron job (deploy/README.md); on "
+                "Windows, run scripts/backup_database.ps1 and check the 'LMS nightly batch' task.")
+    return _backup_age(timezone.datetime.strptime(newest.stem.split("-")[1], "%Y%m%d").date())
+
+
+def _backup_age(when):
     age = (timezone.localdate() - when).days
     status = PASS if age <= 1 else (WARN if age <= 3 else FAIL)
     return (status, f"The last good backup was on {when.day} {when:%b %Y}"

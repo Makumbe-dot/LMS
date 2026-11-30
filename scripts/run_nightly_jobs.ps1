@@ -85,10 +85,37 @@ try {
     Pop-Location
 }
 
+# What the application itself uses, from the environment or backend/.env, so the
+# backup is of the database the system is really running on (after the go-live
+# switch to a new DB_NAME too), and the borrower documents are found where
+# MEDIA_ROOT keeps them.
+function Get-AppSetting([string] $name) {
+    $fromEnv = [Environment]::GetEnvironmentVariable($name)
+    if ($fromEnv) { return $fromEnv }
+    $envFile = Join-Path $backend '.env'
+    if (-not (Test-Path $envFile)) { return $null }
+    foreach ($line in Get-Content $envFile) {
+        if ($line -match "^\s*$name\s*=\s*(.*?)\s*$") {
+            return $Matches[1].Trim('"', "'")
+        }
+    }
+    return $null
+}
+
 if (-not $SkipBackup) {
     Write-Log 'START  database backup' 'Cyan'
     try {
-        & (Join-Path $here 'backup_database.ps1') -Verify |
+        $backupArgs = @{ Verify = $true }
+        $dbName = Get-AppSetting 'DB_NAME'
+        if ($dbName) { $backupArgs.Database = $dbName }
+        $dbHost = Get-AppSetting 'DB_HOST'
+        if ($dbHost) {
+            $dbPort = Get-AppSetting 'DB_PORT'
+            $backupArgs.Server = if ($dbPort) { "$dbHost,$dbPort" } else { $dbHost }
+        }
+        $mediaRoot = Get-AppSetting 'MEDIA_ROOT'
+        if ($mediaRoot) { $backupArgs.MediaPath = $mediaRoot }
+        & (Join-Path $here 'backup_database.ps1') @backupArgs |
             ForEach-Object { Write-Log "       $_" }
         Write-Log 'OK     database backup' 'Green'
     } catch {

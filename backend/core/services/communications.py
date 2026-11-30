@@ -164,6 +164,17 @@ def send_test(channel: str, to: str, text: str | None, user=None) -> dict:
     to = (to or "").strip()
     if not to:
         raise BusinessRuleError("Give the number or email address to send the test to")
+    from .notifications import test_recipient
+
+    # Test mode holds for this too: nothing leaves for an address of anyone's
+    # choosing while every borrower's messages are being held back.
+    redirect = test_recipient(channel)
+    if redirect is not None:
+        if not redirect:
+            raise BusinessRuleError(
+                "Test mode is on and has no test email address (MESSAGE_TEST_EMAIL), so no "
+                "email can be sent")
+        to = redirect
     org = OrganisationSetting.load()
     body = (text or "").strip() or (
         f"This is a test message from {org.name}'s loan system. If it reached you, "
