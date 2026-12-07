@@ -1,8 +1,9 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 
-import { OFFICER, renderPage, stubApi } from '../test/harness.jsx'
+import { ADMIN, OFFICER, renderPage, stubApi } from '../test/harness.jsx'
 import BorrowerDetail from './BorrowerDetail.jsx'
 
 /**
@@ -39,9 +40,10 @@ const BORROWER = {
   total_outstanding: '0.00',
 }
 
-function show(borrower) {
-  stubApi({
+function show(borrower, user = OFFICER, deleteCheck = null) {
+  const stubs = stubApi({
     get: {
+      '/api/borrowers/5/delete': deleteCheck,
       '/api/borrowers/5/loans': [],
       '/api/borrowers/5/bureau': { configured: false, rows: [] },
       '/api/borrowers/5': borrower,
@@ -51,8 +53,9 @@ function show(borrower) {
     <Routes>
       <Route path="/borrowers/:id" element={<BorrowerDetail />} />
     </Routes>,
-    { user: OFFICER, route: '/borrowers/5' },
+    { user, route: '/borrowers/5' },
   )
+  return stubs
 }
 
 describe('the borrower page', () => {
@@ -73,5 +76,42 @@ describe('the borrower page', () => {
     expect(await screen.findByText(/this borrower is blacklisted/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Edit' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'New loan' })).not.toBeInTheDocument()
+  })
+
+  it('offers deleting a borrower to administrators only', async () => {
+    show(BORROWER)
+    expect(await screen.findByRole('link', { name: 'Edit' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete borrower' })).toBeNull()
+  })
+
+  it('deletes a test borrower once their number is typed back', async () => {
+    const { postSpy } = show(BORROWER, ADMIN, {
+      borrower_no: 'BR-000005',
+      can_delete: true,
+      blockers: [],
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete borrower' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Chipo Ncube' })
+    const submit = within(dialog).getByRole('button', { name: 'Delete borrower' })
+    expect(submit).toBeDisabled()
+    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Test borrower')
+    await userEvent.type(within(dialog).getByLabelText('Type BR-000005 to confirm'), 'BR-000005')
+    await userEvent.click(submit)
+    expect(postSpy).toHaveBeenCalledWith('/api/borrowers/5/delete', {
+      reason: 'Test borrower',
+      confirm: 'BR-000005',
+    })
+  })
+
+  it('says why a borrower with loans cannot be deleted', async () => {
+    show(BORROWER, ADMIN, {
+      borrower_no: 'BR-000005',
+      can_delete: false,
+      blockers: ['They still have 1 loan(s): LN-000001 (written off). Delete each loan first.'],
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete borrower' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Chipo Ncube cannot be deleted' })
+    expect(within(dialog).getByText(/LN-000001/)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Delete borrower' })).toBeNull()
   })
 })

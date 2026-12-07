@@ -1,12 +1,12 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import DataTable from '../components/DataTable.jsx'
 import LoanTable from '../components/LoanTable.jsx'
-import { FormModal } from '../components/Modal.jsx'
+import Modal, { FormModal } from '../components/Modal.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Field, KeyValues, Loading, PageHeader } from '../components/ui.jsx'
-import { del, post, postForm } from '../lib/api.js'
+import { del, get, post, postForm } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 import { INCOME_SOURCES, bytes, dateOnly, dateTime, humanise, money, plural } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
@@ -129,11 +129,92 @@ const DOC_LABEL = Object.fromEntries(DOC_TYPES)
 // Stored as a letter; anything else (an import, an older record) is shown as typed.
 const GENDER = { M: 'Male', F: 'Female' }
 
+/**
+ * Delete a borrower captured in error or as a test (administrators only). Asks
+ * the server first: while the borrower still has loans, or savings money has
+ * moved, it says why not instead of offering the button.
+ */
+function DeleteBorrowerModal({ borrower, onClose, onDeleted }) {
+  const { toastError } = useToast()
+  const [check, setCheck] = useState(null)
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const name = `${borrower.first_name} ${borrower.last_name}`
+
+  useEffect(() => {
+    get(`/api/borrowers/${borrower.id}/delete`).then(setCheck).catch((err) => {
+      toastError(err)
+      onClose()
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [borrower.id])
+
+  async function submit(values) {
+    setBusy(true)
+    try {
+      await post(`/api/borrowers/${borrower.id}/delete`, { reason: values.reason, confirm: typed })
+      onDeleted()
+    } catch (err) {
+      toastError(err)
+      setBusy(false)
+    }
+  }
+
+  if (!check) {
+    return (
+      <Modal title={`Delete ${name}`} onClose={onClose}>
+        <Loading what="Checking whether the borrower can be deleted" />
+      </Modal>
+    )
+  }
+  if (!check.can_delete) {
+    return (
+      <Modal title={`${name} cannot be deleted`} onClose={onClose}>
+        <ul>
+          {check.blockers.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+        <div className="row" style={{ marginTop: 8 }}>
+          <button type="button" className="btn" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </Modal>
+    )
+  }
+  return (
+    <FormModal
+      title={`Delete ${name}`}
+      submitLabel="Delete borrower"
+      busy={busy}
+      submitDisabled={typed.trim().toUpperCase() !== borrower.borrower_no.toUpperCase()}
+      onClose={onClose}
+      onSubmit={submit}
+    >
+      <p>
+        This removes <strong>{name}</strong> completely: their details, documents, guarantors,
+        screening results and portal access. Use it only for a borrower entered by mistake or as a
+        test. It cannot be undone; the audit log keeps a note that they existed.
+      </p>
+      <Field as="textarea" label="Reason" name="reason" rows={2} required />
+      <Field
+        label={`Type ${borrower.borrower_no} to confirm`}
+        value={typed}
+        onChange={(event) => setTyped(event.target.value)}
+        autoComplete="off"
+      />
+    </FormModal>
+  )
+}
+
 export default function BorrowerDetail() {
   const { id } = useParams()
+  const navigate = useNavigate()
   const { can } = useAuth()
   const { toast, toastError } = useToast()
   const borrower = useApi(`/api/borrowers/${id}`)
+  const [deleting, setDeleting] = useState(false)
   const loans = useApi(`/api/borrowers/${id}/loans`)
   const [adding, setAdding] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -223,7 +304,23 @@ export default function BorrowerDetail() {
             )}
           </>
         ) : null}
+        {can('admin') ? (
+          <button type="button" className="btn danger" onClick={() => setDeleting(true)}>
+            Delete borrower
+          </button>
+        ) : null}
       </PageHeader>
+
+      {deleting ? (
+        <DeleteBorrowerModal
+          borrower={b}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => {
+            toast(`${b.first_name} ${b.last_name} deleted`)
+            navigate('/borrowers')
+          }}
+        />
+      ) : null}
 
       {b.is_blacklisted ? (
         <div className="banner" role="status">

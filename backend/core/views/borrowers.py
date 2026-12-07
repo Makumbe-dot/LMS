@@ -14,7 +14,7 @@ from django.http import FileResponse
 from ..audit import audit
 from ..exceptions import BusinessRuleError, NotFound
 from ..models import Borrower, BorrowerDocument, Guarantor, Loan, LoanStatus
-from ..permissions import CanBorrowers
+from ..permissions import CanBorrowers, IsAdmin
 from ..serializers import (
     BorrowerCreateSerializer,
     BorrowerDocumentSerializer,
@@ -25,6 +25,7 @@ from ..serializers import (
     GuarantorSerializer,
     LoanSerializer,
 )
+from ..services import borrowers as borrower_svc
 from ..services import bureau as bureau_svc
 from ..services import screening
 from ..services.loans import next_number
@@ -117,6 +118,37 @@ def borrower_detail(request, borrower_id: int):
         if {"first_name", "last_name", "date_of_birth"} & set(body.validated_data):
             screening.screen_if_lists(borrower)
     return Response(BorrowerSerializer(get_borrower_or_404(borrower_id)).data)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAdmin])
+def delete_borrower(request, borrower_id: int):
+    """Remove a borrower captured in error or as a test. An administrator's alone.
+
+    GET says whether they can go (and if not, why); POST deletes them, given a
+    reason and the borrower number typed back.
+    """
+    if request.method == "GET":
+        borrower = get_borrower_or_404(borrower_id)
+        blockers = borrower_svc.deletion_blockers(borrower)
+        return Response({"borrower_no": borrower.borrower_no, "can_delete": not blockers,
+                         "blockers": blockers})
+
+    reason = str(request.data.get("reason") or "").strip()
+    typed = str(request.data.get("confirm") or "").strip()
+    if not reason:
+        raise BusinessRuleError("Give a reason for deleting the borrower")
+    with transaction.atomic():
+        borrower = Borrower.objects.select_for_update().filter(pk=borrower_id).first()
+        if borrower is None:
+            raise NotFound("Borrower not found")
+        if typed.upper() != borrower.borrower_no.upper():
+            raise BusinessRuleError(f"Type the borrower number, {borrower.borrower_no}, to confirm")
+        summary = borrower_svc.delete_borrower(borrower)
+        audit(request.user, "delete", "borrower", borrower_id,
+              f"{summary['borrower_no']} {summary['name']} (ID {summary['national_id'] or '-'}), "
+              f"{summary['documents']} document(s) removed: {reason}")
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @api_view(["GET"])

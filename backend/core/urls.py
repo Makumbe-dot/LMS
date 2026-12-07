@@ -87,6 +87,7 @@ urlpatterns = [
     re_path(r"^borrowers/?$", borrowers.borrowers),
     re_path(r"^borrowers/(?P<borrower_id>\d+)/?$", borrowers.borrower_detail),
     re_path(r"^borrowers/(?P<borrower_id>\d+)/loans/?$", borrowers.borrower_loans),
+    re_path(r"^borrowers/(?P<borrower_id>\d+)/delete/?$", borrowers.delete_borrower),
     re_path(r"^borrowers/(?P<borrower_id>\d+)/guarantors/?$", borrowers.add_guarantor),
     re_path(r"^borrowers/(?P<borrower_id>\d+)/guarantors/(?P<guarantor_id>\d+)/?$",
             borrowers.remove_guarantor),
