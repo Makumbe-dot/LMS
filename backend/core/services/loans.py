@@ -816,3 +816,120 @@ def reschedule(loan: Loan, user: User, new_term: int, new_rate: Decimal | None,
                    f"{rate}%/month (previously paid {prior_paid})"),
     )
     return loan
+
+
+# ---------------------------------------------------------------- deletion
+def deletion_blockers(loan: Loan) -> list[str]:
+    """Why this loan cannot be deleted; empty when it can.
+
+    Deleting is for a loan captured in error or as a test: it takes the loan, its
+    schedule and every journal entry it raised out of the books as if it had never
+    been. That is only honest while nothing outside the loan has come to rest on
+    it, so each reason below is something real that would be left pointing at a
+    loan that no longer exists, or a figure already signed off that would change.
+    """
+    from ..models import (
+        InboundPayment,
+        JournalEntry,
+        PayrollRunLine,
+        Payout,
+        PayoutStatus,
+        ProvisionRunLine,
+        ProvisionRunStatus,
+        RevaluationLine,
+        StatementLine,
+        TillSession,
+        TillStatus,
+    )
+
+    reasons = []
+    entries = JournalEntry.objects.filter(loan=loan)
+
+    earliest = entries.order_by("entry_date").values_list("entry_date", flat=True).first()
+    through = periods.closed_through()
+    if earliest and through and earliest <= through:
+        reasons.append(
+            f"It has postings dated {earliest.isoformat()}, in a period closed through "
+            f"{through.isoformat()}. Reopen the period first, or leave the loan and reverse "
+            "it with a manual journal.")
+
+    money_out = Payout.objects.filter(loan=loan, status__in=[PayoutStatus.SENT, PayoutStatus.PAID])
+    if money_out.exists():
+        reasons.append(
+            "Its payout has been sent or paid, so real money went to the borrower. Mark the "
+            "payout failed if it never arrived; otherwise recover the money properly.")
+
+    if StatementLine.objects.filter(journal_entry__in=entries).exists():
+        reasons.append(
+            "One of its postings is matched to a bank statement line. Unmatch it on the "
+            "Bank reconciliation page first.")
+
+    if (loan.provision_held or loan.provision_released
+            or ProvisionRunLine.objects.filter(loan=loan,
+                                               run__status=ProvisionRunStatus.POSTED).exists()):
+        reasons.append(
+            "It is included in a posted provision run. Reverse that run on the Provisioning "
+            "page first.")
+
+    if RevaluationLine.objects.filter(loan=loan).exists():
+        reasons.append("It has been restated by a currency revaluation run.")
+
+    if InboundPayment.objects.filter(loan=loan).exists():
+        reasons.append("An incoming payment has been matched to it.")
+
+    if PayrollRunLine.objects.filter(loan=loan).exists():
+        reasons.append("It appears in a payroll deduction run.")
+
+    if Loan.objects.filter(refinanced_from=loan).exists():
+        reasons.append("Another loan was a top-up of this one. Delete that loan first.")
+    if (loan.refinanced_from_id and loan.status in (LoanStatus.ACTIVE, LoanStatus.CLOSED)):
+        reasons.append(
+            "It is a top-up that settled an earlier loan from its proceeds; deleting it would "
+            "leave that loan settled by money that never existed.")
+
+    # Cash a teller paid out or took in has already been counted in a closed drawer.
+    cash = Transaction.objects.filter(loan=loan, method="cash").exclude(posted_by=None)
+    for txn in cash:
+        counted = TillSession.objects.filter(
+            teller_id=txn.posted_by_id, opened_at__lte=txn.created_at,
+            closed_at__gte=txn.created_at,
+            status__in=[TillStatus.COUNTED, TillStatus.VERIFIED]).first()
+        if counted:
+            reasons.append(
+                f"Its cash was counted in till {counted.session_no}, which is already closed.")
+            break
+
+    return reasons
+
+
+def delete_loan(loan: Loan) -> dict:
+    """Remove a loan captured in error, and everything it posted.
+
+    Refused (BusinessRuleError) while `deletion_blockers` names anything. Returns a
+    summary of what went, for the audit log, which keeps the record that the loan
+    existed. Call inside a transaction with the loan locked.
+    """
+    from ..models import JournalEntry, Notification, Payout
+
+    blockers = deletion_blockers(loan)
+    if blockers:
+        raise BusinessRuleError(f"{loan.loan_no} cannot be deleted: " + " ".join(blockers))
+
+    entries = JournalEntry.objects.filter(loan=loan)
+    summary = {
+        "loan_no": loan.loan_no,
+        "borrower": loan.borrower.full_name,
+        "status": loan.status,
+        "principal": str(loan.principal),
+        "currency": loan.currency or "",
+        "transactions": loan.transactions.count(),
+        "journal_entries": entries.count(),
+    }
+    # Journal entries first: the ones that stand behind no transaction would
+    # otherwise outlive the loan (their FK is SET_NULL) and keep it in the ledger.
+    entries.delete()
+    Payout.objects.filter(loan=loan).delete()          # PROTECT; only pending or failed left
+    Notification.objects.filter(loan=loan).delete()
+    loan.transactions.all().delete()
+    loan.delete()                                      # schedule, charges, notes, security...
+    return summary

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import DataTable from '../components/DataTable.jsx'
 import Icon from '../components/Icons.jsx'
@@ -366,8 +366,88 @@ function GuarantorsModal({ loan, busy, onClose, onSave }) {
   )
 }
 
+/**
+ * Delete a loan captured in error or as a test (administrators only). Asks the
+ * server first whether the loan can go: once money has really moved, or the loan
+ * sits in closed books, it says why not instead of offering the button.
+ */
+function DeleteLoanModal({ loan, onClose, onDeleted }) {
+  const { toastError } = useToast()
+  const [check, setCheck] = useState(null)
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    get(`/api/loans/${loan.id}/delete`).then(setCheck).catch((err) => {
+      toastError(err)
+      onClose()
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loan.id])
+
+  async function submit(values) {
+    setBusy(true)
+    try {
+      await post(`/api/loans/${loan.id}/delete`, { reason: values.reason, confirm: typed })
+      onDeleted()
+    } catch (err) {
+      toastError(err)
+      setBusy(false)
+    }
+  }
+
+  if (!check) {
+    return (
+      <Modal title={`Delete ${loan.loan_no}`} onClose={onClose}>
+        <Loading what="Checking whether the loan can be deleted" />
+      </Modal>
+    )
+  }
+  if (!check.can_delete) {
+    return (
+      <Modal title={`${loan.loan_no} cannot be deleted`} onClose={onClose}>
+        <ul>
+          {check.blockers.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+        <div className="row" style={{ marginTop: 8 }}>
+          <button type="button" className="btn" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </Modal>
+    )
+  }
+  return (
+    <FormModal
+      title={`Delete ${loan.loan_no}`}
+      submitLabel="Delete loan"
+      busy={busy}
+      submitDisabled={typed.trim().toUpperCase() !== loan.loan_no.toUpperCase()}
+      onClose={onClose}
+      onSubmit={submit}
+    >
+      <p>
+        This removes the loan for <strong>{loan.borrower_name}</strong> completely: its schedule,
+        its transactions and every journal entry it posted, as if it had never been captured. Use
+        it only for a loan entered by mistake or as a test. It cannot be undone; the audit log
+        keeps a note that it existed.
+      </p>
+      <Field as="textarea" label="Reason" name="reason" rows={2} required />
+      <Field
+        label={`Type ${loan.loan_no} to confirm`}
+        value={typed}
+        onChange={(event) => setTyped(event.target.value)}
+        autoComplete="off"
+      />
+    </FormModal>
+  )
+}
+
 export default function LoanDetail() {
   const { id } = useParams()
+  const navigate = useNavigate()
   const { can } = useAuth()
   const minPostingDate = useMinPostingDate()
   const { toast, toastError } = useToast()
@@ -484,6 +564,11 @@ export default function LoanDetail() {
           { label: 'Reschedule', onSelect: () => setAction({ kind: 'reschedule' }) },
           { label: 'Write off', danger: true, onSelect: () => setAction({ kind: 'writeoff' }) },
         ]
+      : []),
+    // For a loan captured in error or as a test. Administrators only; the dialog
+    // asks the server whether the loan can go before it offers to delete it.
+    ...(can('admin')
+      ? [{ label: 'Delete loan', danger: true, onSelect: () => setAction({ kind: 'delete' }) }]
       : []),
   ]
 
@@ -1394,6 +1479,17 @@ export default function LoanDetail() {
           </p>
           <Field as="textarea" label="Reason" name="narration" rows={3} required />
         </FormModal>
+      ) : null}
+
+      {action?.kind === 'delete' ? (
+        <DeleteLoanModal
+          loan={loan}
+          onClose={() => setAction(null)}
+          onDeleted={() => {
+            toast(`${loan.loan_no} deleted`)
+            navigate('/loans')
+          }}
+        />
       ) : null}
 
       {action?.kind === 'reschedule' ? (

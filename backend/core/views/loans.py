@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from ..audit import audit
 from ..client import client_ip
 from ..documents import logo_data_uri
-from ..exceptions import NotFound
+from ..exceptions import BusinessRuleError, NotFound
 from ..models import (
     Borrower,
     Charge,
@@ -34,6 +34,7 @@ from ..permissions import (
     CanRestructure,
     CanReverse,
     CanSupervise,
+    IsAdmin,
 )
 from ..serializers import (
     RATE_METHOD_CHOICES,
@@ -558,6 +559,37 @@ def write_off(request, loan_id: int):
         audit(request.user, "write_off", "loan", loan.id,
               f"{loan.loan_no}: {data['narration']}")
     return loan_response(loan_id)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAdmin])
+def delete_loan(request, loan_id: int):
+    """Remove a loan captured in error or as a test. An administrator's alone.
+
+    GET says whether it can go (and if not, why); POST deletes it, given a reason
+    and the loan number typed back, so a slip of the mouse cannot do it.
+    """
+    if request.method == "GET":
+        loan = get_loan_or_404(loan_id)
+        blockers = svc.deletion_blockers(loan)
+        return Response({"loan_no": loan.loan_no, "can_delete": not blockers,
+                         "blockers": blockers})
+
+    reason = str(request.data.get("reason") or "").strip()
+    typed = str(request.data.get("confirm") or "").strip()
+    if not reason:
+        raise BusinessRuleError("Give a reason for deleting the loan")
+    with transaction.atomic():
+        loan = get_loan_or_404(loan_id, lock=True)
+        if typed.upper() != loan.loan_no.upper():
+            raise BusinessRuleError(f"Type the loan number, {loan.loan_no}, to confirm")
+        summary = svc.delete_loan(loan)
+        audit(request.user, "delete", "loan", loan_id,
+              f"{summary['loan_no']} for {summary['borrower']} ({summary['status']}, "
+              f"{summary['principal']} {summary['currency']}".rstrip() + "), "
+              f"{summary['transactions']} transaction(s) and {summary['journal_entries']} "
+              f"journal entr(ies) removed: {reason}")
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @api_view(["POST"])

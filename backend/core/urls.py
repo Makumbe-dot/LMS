@@ -140,6 +140,7 @@ urlpatterns = [
     re_path(r"^loans/(?P<loan_id>\d+)/transactions/(?P<txn_id>\d+)/reverse/?$", loans.reverse),
     re_path(r"^loans/(?P<loan_id>\d+)/waive-penalties/?$", loans.waive_penalties),
     re_path(r"^loans/(?P<loan_id>\d+)/write-off/?$", loans.write_off),
+    re_path(r"^loans/(?P<loan_id>\d+)/delete/?$", loans.delete_loan),
     re_path(r"^loans/(?P<loan_id>\d+)/reschedule/?$", loans.reschedule),
     re_path(r"^loans/(?P<loan_id>\d+)/accrue-penalties/?$", loans.accrue_one),
     re_path(r"^loans/(?P<loan_id>\d+)/settlement-quote/?$", loans.settlement_quote),

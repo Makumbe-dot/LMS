@@ -3,13 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 
-import { ADMIN, TELLER, VIEWER, renderPage, stubApi } from '../test/harness.jsx'
+import { ADMIN, OFFICER, TELLER, VIEWER, renderPage, stubApi } from '../test/harness.jsx'
 import LoanDetail from './LoanDetail.jsx'
 
 /**
  * The loan page's header once carried ten buttons, a solid red Write off among
  * them. The everyday ones stay buttons; the rarer and riskier ones sit in a menu
- * that has to work from the keyboard, with write-off last.
+ * that has to work from the keyboard, with write-off and (for an administrator)
+ * deleting a test loan at the end.
  */
 
 const LOAN = {
@@ -54,19 +55,22 @@ const LOAN = {
   scorecard: null,
 }
 
-function renderLoan(user, loan = LOAN) {
-  stubApi({
+function renderLoan(user, loan = LOAN, { deleteCheck = null } = {}) {
+  const stubs = stubApi({
     get: {
+      // Before '/api/loans/5', which every path below would otherwise match.
+      '/api/loans/5/delete': deleteCheck,
       '/signature': { required: false, signed: false, stale: false, pending: false },
       '/api/loans/5': loan,
     },
   })
-  return renderPage(
+  renderPage(
     <Routes>
       <Route path="/loans/:id" element={<LoanDetail />} />
     </Routes>,
     { user, route: '/loans/5' },
   )
+  return stubs
 }
 
 describe('the loan page actions', () => {
@@ -85,6 +89,7 @@ describe('the loan page actions', () => {
       'Waive penalties',
       'Reschedule',
       'Write off',
+      'Delete loan',
     ])
     expect(items[0]).toHaveFocus()
   })
@@ -94,7 +99,7 @@ describe('the loan page actions', () => {
     const more = await screen.findByRole('button', { name: 'More actions' })
     more.focus()
     await userEvent.keyboard('{ArrowUp}')
-    expect(screen.getByRole('menuitem', { name: 'Write off' })).toHaveFocus()
+    expect(screen.getByRole('menuitem', { name: 'Delete loan' })).toHaveFocus()
     await userEvent.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'Agreement' })).toHaveFocus()
     await userEvent.keyboard('{Escape}')
@@ -102,8 +107,50 @@ describe('the loan page actions', () => {
     expect(more).toHaveFocus()
 
     await userEvent.keyboard('{Enter}')
-    await userEvent.keyboard('{End}{Enter}')
+    await userEvent.keyboard('{End}{ArrowUp}{Enter}')
     expect(screen.getByRole('dialog', { name: 'Write off loan' })).toBeInTheDocument()
+  })
+
+  it('offers deleting a loan to administrators only', async () => {
+    renderLoan(OFFICER)
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    expect(screen.getByRole('menuitem', { name: 'Agreement' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Delete loan' })).toBeNull()
+  })
+
+  it('deletes a test loan once its number is typed back', async () => {
+    const { postSpy } = renderLoan(ADMIN, LOAN, {
+      deleteCheck: { loan_no: 'LN000005', can_delete: true, blockers: [] },
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete loan' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete LN000005' })
+    const submit = within(dialog).getByRole('button', { name: 'Delete loan' })
+    expect(submit).toBeDisabled()
+
+    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Test loan')
+    await userEvent.type(within(dialog).getByLabelText('Type LN000005 to confirm'), 'ln000005')
+    expect(submit).toBeEnabled()
+    await userEvent.click(submit)
+    expect(postSpy).toHaveBeenCalledWith('/api/loans/5/delete', {
+      reason: 'Test loan',
+      confirm: 'ln000005',
+    })
+  })
+
+  it('says why a loan cannot be deleted instead of offering to', async () => {
+    renderLoan(ADMIN, LOAN, {
+      deleteCheck: {
+        loan_no: 'LN000005',
+        can_delete: false,
+        blockers: ['Its payout has been sent or paid, so real money went to the borrower.'],
+      },
+    })
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete loan' }))
+    const dialog = await screen.findByRole('dialog', { name: 'LN000005 cannot be deleted' })
+    expect(within(dialog).getByText(/real money went to the borrower/)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Delete loan' })).toBeNull()
   })
 
   it('gives a read-only user the documents and no menu of one', async () => {
