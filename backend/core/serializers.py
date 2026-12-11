@@ -1219,7 +1219,8 @@ class ExchangeRateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ExchangeRate
-        fields = ["id", "code", "rate_date", "rate", "note", "set_by_name", "created_at"]
+        fields = ["id", "code", "rate_date", "rate", "quoted_rate", "note", "set_by_name",
+                  "created_at"]
         read_only_fields = ["created_at"]
 
 

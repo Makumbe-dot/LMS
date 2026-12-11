@@ -23,8 +23,18 @@ from .helpers import paginate, parse_date
 class _RateBody(drf.Serializer):
     code = drf.CharField(max_length=8)
     rate_date = drf.DateField()
-    rate = drf.DecimalField(max_digits=18, decimal_places=6, min_value=0)
+    # One or the other: the rate as the Reserve Bank quotes it (ZWG per 1 USD, the
+    # mid rate), or the base per one unit of the currency.
+    quoted_rate = drf.DecimalField(max_digits=18, decimal_places=6, min_value=0,
+                                   required=False, allow_null=True)
+    rate = drf.DecimalField(max_digits=18, decimal_places=6, min_value=0, required=False,
+                            allow_null=True)
     note = drf.CharField(required=False, allow_blank=True, allow_null=True, max_length=120)
+
+    def validate(self, data):
+        if data.get("quoted_rate") is None and data.get("rate") is None:
+            raise drf.ValidationError("Give the rate")
+        return data
 
 
 class _RevalueBody(drf.Serializer):
@@ -53,8 +63,8 @@ def rates(request):
     body.is_valid(raise_exception=True)
     data = body.validated_data
     with transaction.atomic():
-        row = fx.set_rate(data["code"], data["rate_date"], data["rate"], request.user,
-                          data.get("note"))
+        row = fx.set_rate(data["code"], data["rate_date"], data.get("rate"), request.user,
+                          data.get("note"), quoted=data.get("quoted_rate"))
         audit(request.user, "set_exchange_rate", "exchange_rate", row.id,
               f"{row.code} {row.rate} on {row.rate_date}")
     return Response(ExchangeRateSerializer(row).data, status=status.HTTP_201_CREATED)

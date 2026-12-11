@@ -11,6 +11,17 @@ import { dateTime, fmt, money, num, plural, today } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 const rate6 = (value) => (num(value) === null ? '-' : Number(value).toFixed(6))
+/** As the Reserve Bank quotes it: units of the currency per 1 of the base, e.g. ZWG 26.7543. */
+const rbz = (row) => {
+  const quoted = num(row.quoted_rate)
+  if (quoted !== null) return quoted.toFixed(4)
+  const rate = num(row.rate)
+  return rate ? (1 / rate).toFixed(4) : '-'
+}
+/** A rate this many days old is shown as needing today's figure. */
+const STALE_AFTER_DAYS = 3
+const daysOld = (iso) =>
+  iso ? Math.floor((Date.parse(today()) - Date.parse(iso)) / 86_400_000) : null
 
 /** A movement, said in words as well as colour. */
 function Movement({ value, currency }) {
@@ -38,6 +49,9 @@ export default function Currencies() {
   const runs = useApi('/api/currencies/revaluations?page_size=12')
   const [adding, setAdding] = useState(false)
   const [asOf, setAsOf] = useState(today())
+  // The rate form's live preview: what the RBZ figure means the other way round.
+  const [draftCode, setDraftCode] = useState('ZWG')
+  const [draftQuoted, setDraftQuoted] = useState('')
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
   const canSetup = can('setup')
@@ -132,18 +146,27 @@ export default function Currencies() {
 
       <div className="grid cols-4">
         <Kpi icon="coins" tone="brand" label="Base currency" value={base} sub="ledger, savings and tills" />
-        {others.map((c) => (
+        {others.map((c) => {
+          const age = daysOld(c.rate_date)
+          const stale = c.rate && age !== null && age > STALE_AFTER_DAYS
+          return (
           <Kpi
             key={c.code}
             icon="percent"
-            tone={c.rate ? 'slate' : 'amber'}
-            label={`${c.code} rate`}
-            value={c.rate ? rate6(c.rate) : 'No rate'}
+            tone={c.rate && !stale ? 'slate' : 'amber'}
+            label={`${c.code} per 1 ${base} · RBZ mid`}
+            value={c.rate ? rbz(c) : 'No rate'}
             sub={
               c.rate ? (
                 <>
-                  {base} per {c.code}, from{' '}
+                  {base} {rate6(c.rate)} per {c.code}, from{' '}
                   <span style={{ whiteSpace: 'nowrap' }}>{c.rate_date}</span>
+                  {stale ? (
+                    <>
+                      <br />
+                      <strong>{age} days old: add today&rsquo;s RBZ mid rate</strong>
+                    </>
+                  ) : null}
                   <br />
                   {plural(c.open_loans, 'open loan')}
                   {c.open_savings ? `, ${plural(c.open_savings, 'savings account')}` : ''}
@@ -156,7 +179,8 @@ export default function Currencies() {
               )
             }
           />
-        ))}
+          )
+        })}
       </div>
       {others.length === 0 ? (
         <p className="muted">
@@ -168,7 +192,9 @@ export default function Currencies() {
       <div className="card">
         <h3>Exchange rates</h3>
         <p className="chart-sub">
-          {base} per one unit of the currency. The rate for a date is the latest on or before it.
+          As the Reserve Bank of Zimbabwe quotes them: units of the currency per 1 {base}, at its
+          mid rate. The rate for a date is the latest on or before it, so add each day&rsquo;s RBZ
+          rate as it is published.
         </p>
         {rates.loading && !rates.data ? (
           <Loading what="Loading rates" />
@@ -180,6 +206,7 @@ export default function Currencies() {
             columns={[
               { key: 'code', header: 'Currency', render: (r) => r.code },
               { key: 'date', header: 'From', render: (r) => r.rate_date },
+              { key: 'rbz', header: `Per 1 ${base} (RBZ mid)`, num: true, render: (r) => rbz(r) },
               { key: 'rate', header: `${base} per 1`, num: true, render: (r) => rate6(r.rate) },
               { key: 'note', header: 'Note', render: (r) => r.note || '-' },
               ...(anySetBy
@@ -297,23 +324,42 @@ export default function Currencies() {
           title="Add an exchange rate"
           submitLabel="Save rate"
           busy={busy}
-          onClose={() => setAdding(false)}
+          onClose={() => {
+            setAdding(false)
+            setDraftQuoted('')
+          }}
           onSubmit={addRate}
         >
           <div className="grid cols-3">
-            <Field label="Currency" name="code" required maxLength={8} placeholder="ZWG" />
+            <Field
+              label="Currency"
+              name="code"
+              required
+              maxLength={8}
+              defaultValue="ZWG"
+              onChange={(e) => setDraftCode(e.target.value.toUpperCase())}
+            />
             <Field label="From" name="rate_date" type="date" required defaultValue={today()} />
             <Field
-              label={`${base} per 1`}
-              name="rate"
+              label={`${draftCode || 'ZWG'} per 1 ${base}`}
+              name="quoted_rate"
               type="number"
-              step="0.000001"
+              step="0.0001"
               min="0"
               required
-              hint={`How much ${base} one unit of the currency is worth`}
+              placeholder="26.7543"
+              onChange={(e) => setDraftQuoted(e.target.value)}
+              hint="The Reserve Bank's mid rate, as it publishes it"
             />
           </div>
-          <Field label="Note" name="note" placeholder="Reserve Bank mid-rate" />
+          {(num(draftQuoted) ?? 0) > 0 ? (
+            <p className="muted" style={{ marginTop: 0 }}>
+              {draftCode || 'ZWG'} {Number(draftQuoted).toLocaleString('en-US', { maximumFractionDigits: 6 })}{' '}
+              to {base} 1, so one {draftCode || 'ZWG'} is worth {base}{' '}
+              {(1 / Number(draftQuoted)).toFixed(6)}.
+            </p>
+          ) : null}
+          <Field label="Note" name="note" defaultValue="RBZ interbank mid rate" />
         </FormModal>
       ) : null}
     </>

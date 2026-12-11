@@ -239,3 +239,21 @@ class BestPracticeTests(LoanFixtures):
         self.make_borrower(first_name="Tariro", last_name="Moyo")
         found = self.officer.get("/api/borrowers?q=tariro dube").json()["results"]
         self.assertEqual([(b["first_name"], b["last_name"]) for b in found], [("Tariro", "Dube")])
+
+
+class RbzRateTests(LoanFixtures):
+    """Rates are keyed as the Reserve Bank quotes them: ZWG per 1 USD, the mid rate."""
+
+    def test_the_rbz_mid_rate_is_stored_with_the_rate_worked_out_from_it(self):
+        response = self.admin.post("/api/currencies/rates", {
+            "code": "zwg", "rate_date": "2026-12-11", "quoted_rate": "26.7543",
+            "note": "RBZ interbank mid rate"}, format="json")
+        self.assertEqual(response.status_code, 201, response.content)
+        row = response.json()
+        self.assertEqual((row["code"], row["quoted_rate"], row["rate"]),
+                         ("ZWG", "26.754300", "0.037377"))
+
+    def test_a_rate_needs_a_figure(self):
+        response = self.admin.post("/api/currencies/rates", {
+            "code": "ZWG", "rate_date": "2026-12-11"}, format="json")
+        self.assertEqual(response.status_code, 400)

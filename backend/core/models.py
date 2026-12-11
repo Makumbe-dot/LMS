@@ -1515,6 +1515,10 @@ class ExchangeRate(models.Model):
     code = models.CharField(max_length=8, db_index=True)
     rate_date = models.DateField(db_index=True)
     rate = models.DecimalField(max_digits=18, decimal_places=6)
+    # The figure as the Reserve Bank publishes it: units of this currency per ONE
+    # unit of the base (ZWG per 1 USD, its mid rate). `rate` is worked out from it.
+    # Blank for a rate keyed in the other way round, before this was kept.
+    quoted_rate = models.DecimalField(max_digits=18, decimal_places=6, null=True, blank=True)
     note = models.CharField(max_length=120, null=True, blank=True)
     set_by = models.ForeignKey("User", on_delete=models.SET_NULL, null=True, blank=True,
                                related_name="+")

@@ -160,19 +160,31 @@ def validate_code(code: str | None) -> str:
 
 # ---------------------------------------------------------------- rates
 @db_transaction.atomic
-def set_rate(code: str, rate_date: date, rate: Decimal, user: User | None,
-             note: str | None = None) -> ExchangeRate:
+def set_rate(code: str, rate_date: date, rate: Decimal | None, user: User | None,
+             note: str | None = None, quoted: Decimal | None = None) -> ExchangeRate:
+    """Record a rate. `quoted` is the rate as the Reserve Bank quotes it, units of
+    the currency per one unit of the base (ZWG 26.75 per USD 1, the mid rate);
+    `rate`, the other way round, is then worked out from it. Give one or the other."""
     code = normalise(code)
     if not code or len(code) > 8 or not code.isalpha():
         raise BusinessRuleError("A currency is a short alphabetic code, such as ZWG or ZAR")
     if code == base_currency():
         raise BusinessRuleError(f"{code} is the base currency; its rate is always 1")
+    if quoted is not None:
+        quoted = Decimal(quoted).quantize(RATE_PLACES)
+        if quoted <= 0:
+            raise BusinessRuleError("A rate must be greater than zero")
+        rate = ONE / quoted
+    if rate is None:
+        raise BusinessRuleError(f"Give the rate: {code} per 1 {base_currency()}")
     rate = Decimal(rate).quantize(RATE_PLACES)
     if rate <= 0:
-        raise BusinessRuleError("A rate must be greater than zero")
+        raise BusinessRuleError(
+            "That rate is too large to hold: check it is the number of "
+            f"{code} to 1 {base_currency()}")
     row, _created = ExchangeRate.objects.update_or_create(
         code=code, rate_date=rate_date,
-        defaults={"rate": rate, "note": note or None, "set_by": user})
+        defaults={"rate": rate, "quoted_rate": quoted, "note": note or None, "set_by": user})
     return row
 
 
@@ -473,6 +485,7 @@ def describe() -> dict:
         out.append({
             "code": code,
             "rate": latest.rate if latest else None,
+            "quoted_rate": latest.quoted_rate if latest else None,
             "rate_date": latest.rate_date if latest else None,
             "open_loans": Loan.objects.filter(status=LoanStatus.ACTIVE, currency=code).count(),
             "open_savings": _open_savings().filter(currency=code).count(),
