@@ -1,29 +1,32 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import DataTable from '../components/DataTable.jsx'
 import { FormModal } from '../components/Modal.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { Check, ErrorBanner, Field, Loading, PageHeader } from '../components/ui.jsx'
 import { del, patch, post } from '../lib/api.js'
-import { dateOnly, getCurrency } from '../lib/format.js'
+import { dateOnly, getCurrency, plural } from '../lib/format.js'
 import { useOrg } from '../lib/org.jsx'
 import { useApi } from '../lib/useApi.js'
 
 const FIELDS = [
   'name', 'currency', 'address', 'phone', 'email', 'registration', 'statement_declarations',
   'ecl_stage1_pct', 'ecl_stage2_pct', 'ecl_stage3_pct',
-  'ecl_stage2_days', 'ecl_stage3_days', 'reminder_days_before',
+  'ecl_stage2_days', 'ecl_stage3_days',
   'officer_approval_limit', 'min_credit_score', 'group_arrears_block_days',
-  'require_open_till', 'closed_weekdays', 'interest_method',
+  'require_open_till', 'require_signature', 'portal_enabled', 'closed_weekdays',
+  'interest_method',
 ]
 
 const WEEKDAYS = [
-  ['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'],
-  ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday'],
+  ['mon', 'Monday', 'Mon'], ['tue', 'Tuesday', 'Tue'], ['wed', 'Wednesday', 'Wed'],
+  ['thu', 'Thursday', 'Thu'], ['fri', 'Friday', 'Fri'], ['sat', 'Saturday', 'Sat'],
+  ['sun', 'Sunday', 'Sun'],
 ]
 
 const moved = (n) =>
-  n ? ` ${n} upcoming instalment${n === 1 ? '' : 's'} moved to the next working day.` : ''
+  n ? ` ${plural(n, 'upcoming instalment')} moved to the next working day.` : ''
 
 export default function Settings() {
   const { toast, toastError } = useToast()
@@ -173,13 +176,13 @@ export default function Settings() {
         <h3 style={{ marginTop: 20 }}>Credit approval</h3>
         <div className="grid cols-3">
           <Field
-            label={`Officer approval limit (${getCurrency()})`}
+            label={`Default approval limit (${getCurrency()})`}
             type="number"
             step="0.01"
             min="0"
             value={values.officer_approval_limit}
             onChange={set('officer_approval_limit')}
-            hint="Above this, an application needs an administrator"
+            hint="For a user without a limit of their own (Users). Above it, an application needs an administrator"
           />
           <Field
             label="Minimum credit score"
@@ -257,14 +260,6 @@ export default function Settings() {
             onChange={set('ecl_stage3_days')}
           />
           <Field
-            label="Reminder window (days before due)"
-            type="number"
-            min="0"
-            value={values.reminder_days_before}
-            onChange={set('reminder_days_before')}
-            hint="How far ahead instalment reminders are queued"
-          />
-          <Field
             label="Group borrowing blocked after (days in arrears)"
             type="number"
             min="0"
@@ -274,7 +269,31 @@ export default function Settings() {
           />
         </div>
 
-        <h3>Cash</h3>
+        <h3 style={{ marginTop: 20 }}>Signing</h3>
+        <Check
+          label="A loan must be signed electronically before it is disbursed"
+          checked={Boolean(values.require_signature)}
+          onChange={(e) => setValues((v) => ({ ...v, require_signature: e.target.checked }))}
+        />
+        <p className="muted" style={{ fontSize: 12, marginTop: -4 }}>
+          The borrower signs with a code texted to their phone, at the counter or in the portal.
+          The signature pins the terms: if the amount, rate, fees, guarantors or security change
+          afterwards, they sign again.
+        </p>
+
+        <h3 style={{ marginTop: 20 }}>Borrower portal</h3>
+        <Check
+          label="Borrowers can sign in to the portal"
+          checked={Boolean(values.portal_enabled)}
+          onChange={(e) => setValues((v) => ({ ...v, portal_enabled: e.target.checked }))}
+        />
+        <p className="muted" style={{ fontSize: 12, marginTop: -4 }}>
+          At <code>/portal</code>, with their national ID, the phone number on their file and a
+          texted code: their own loans, statements and agreement, signing, and asking for a top-up
+          (Portal requests). Turning it off ends every portal session at once.
+        </p>
+
+        <h3 style={{ marginTop: 20 }}>Cash</h3>
         <Check
           label="Cash postings need an open till"
           checked={Boolean(values.require_open_till)}
@@ -286,29 +305,43 @@ export default function Settings() {
           postings are never affected.
         </p>
 
-        <h3>Working days</h3>
+        <h3 style={{ marginTop: 20 }}>Working days</h3>
         <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
           The offices are closed every week on the days ticked here. An instalment never falls due
           on a closed day or a public holiday; it moves to the next working day, for the same
           amount. Saving a change moves the upcoming instalments of running loans too.
         </p>
-        <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>
-          {WEEKDAYS.map(([day, label]) => (
+        <div
+          className="row"
+          role="group"
+          aria-labelledby="closed-weekdays"
+          style={{ flexWrap: 'wrap', gap: 12 }}
+        >
+          <span id="closed-weekdays" style={{ fontWeight: 500 }}>
+            Closed on
+          </span>
+          {WEEKDAYS.map(([day, label, short]) => (
             <Check
               key={day}
-              label={`Closed ${label}`}
+              label={short}
+              aria-label={`Closed on ${label}`}
               checked={closed.has(day)}
               onChange={toggleDay(day)}
             />
           ))}
         </div>
 
-        <div className="row">
+        <div className="row" style={{ marginTop: 16 }}>
           <button className="btn primary" type="submit" disabled={busy}>
             {busy ? 'Saving…' : 'Save settings'}
           </button>
         </div>
       </form>
+
+      <div className="hint">
+        Message wording, reminder timing and which messages go out automatically are under{' '}
+        <Link to="/communications">Communications</Link>.
+      </div>
 
       <div className="card">
         <div className="row between" style={{ marginBottom: 12 }}>
@@ -317,28 +350,32 @@ export default function Settings() {
             New branch
           </button>
         </div>
-        <DataTable
-          caption="Branches"
-          rows={branches.data || []}
-          onRowClick={(row) => setEditingBranch(row)}
-          empty="No branches yet"
-          columns={[
-            { key: 'code', header: 'Code', render: (r) => r.code },
-            { key: 'name', header: 'Name', render: (r) => r.name },
-            { key: 'phone', header: 'Phone', render: (r) => r.phone || '-' },
-            { key: 'address', header: 'Address', render: (r) => r.address || '-' },
-            {
-              key: 'active',
-              header: 'Active',
-              render: (r) =>
-                r.is_active ? (
-                  <span className="tag-ok">Yes</span>
-                ) : (
-                  <span className="tag-danger">No</span>
-                ),
-            },
-          ]}
-        />
+        <ErrorBanner error={branches.error} onRetry={branches.reload} />
+        {branches.loading && !branches.data ? <Loading what="Loading branches" /> : null}
+        {branches.data ? (
+          <DataTable
+            caption="Branches"
+            rows={branches.data}
+            onRowClick={(row) => setEditingBranch(row)}
+            empty="No branches yet"
+            columns={[
+              { key: 'code', header: 'Code', render: (r) => r.code },
+              { key: 'name', header: 'Name', render: (r) => r.name },
+              { key: 'phone', header: 'Phone', render: (r) => r.phone || '-' },
+              { key: 'address', header: 'Address', render: (r) => r.address || '-' },
+              {
+                key: 'active',
+                header: 'Active',
+                render: (r) =>
+                  r.is_active ? (
+                    <span className="tag-ok">Yes</span>
+                  ) : (
+                    <span className="tag-danger">No</span>
+                  ),
+              },
+            ]}
+          />
+        ) : null}
       </div>
 
       <div className="card">
@@ -352,29 +389,33 @@ export default function Settings() {
           Adding a holiday moves the unpaid instalments falling due on it to the next working day.
           A holiday already past moves nothing.
         </p>
-        <DataTable
-          caption="Public holidays"
-          rows={holidays.data || []}
-          empty="No holidays on the calendar"
-          columns={[
-            { key: 'date', header: 'Date', render: (r) => dateOnly(r.date) },
-            { key: 'name', header: 'Holiday', render: (r) => r.name },
-            {
-              key: 'recurs',
-              header: 'Every year',
-              render: (r) => (r.recurs_annually ? 'Yes' : 'No'),
-            },
-            {
-              key: 'remove',
-              header: '',
-              render: (r) => (
-                <button type="button" className="btn small" onClick={() => removeHoliday(r)}>
-                  Remove
-                </button>
-              ),
-            },
-          ]}
-        />
+        <ErrorBanner error={holidays.error} onRetry={holidays.reload} />
+        {holidays.loading && !holidays.data ? <Loading what="Loading holidays" /> : null}
+        {holidays.data ? (
+          <DataTable
+            caption="Public holidays"
+            rows={holidays.data}
+            empty="No holidays on the calendar"
+            columns={[
+              { key: 'date', header: 'Date', render: (r) => dateOnly(r.date) },
+              { key: 'name', header: 'Holiday', render: (r) => r.name },
+              {
+                key: 'recurs',
+                header: 'Every year',
+                render: (r) => (r.recurs_annually ? 'Yes' : 'No'),
+              },
+              {
+                key: 'remove',
+                header: '',
+                render: (r) => (
+                  <button type="button" className="btn small" onClick={() => removeHoliday(r)}>
+                    Remove
+                  </button>
+                ),
+              },
+            ]}
+          />
+        ) : null}
       </div>
 
       {addingHoliday ? (

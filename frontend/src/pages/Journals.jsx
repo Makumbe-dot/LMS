@@ -6,7 +6,7 @@ import { useToast } from '../components/Toast.jsx'
 import { ExportButtons, Badge, ErrorBanner, Field, KeyValues, Loading, PageHeader, Pager } from '../components/ui.jsx'
 import { del, post, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { dateOnly, dateTime, fmt, getCurrency, money, num, today } from '../lib/format.js'
+import { dateOnly, dateTime, fmt, getCurrency, money, num, plural, today } from '../lib/format.js'
 import { PeriodNotice, useMinPostingDate } from '../lib/periods.jsx'
 import { useApi } from '../lib/useApi.js'
 
@@ -421,8 +421,8 @@ export default function Journals() {
   const list = useApi(path)
   const accounts = useJournalAccounts()
 
-  const canPrepare = can('admin', 'loan_officer', 'teller')
-  const isAdmin = can('admin')
+  const canPrepare = can('cash')
+  const canAccount = can('accounting')
 
   async function prepare(body) {
     setBusy(true)
@@ -472,7 +472,7 @@ export default function Journals() {
   return (
     <>
       <PageHeader
-        title="Journals and expenses"
+        title="Journals & expenses"
         meta="What the loan book does not post by itself: salaries, rent, airtime, assets, opening balances"
       >
         {canPrepare ? (
@@ -488,9 +488,9 @@ export default function Journals() {
         <ExportButtons path={`/api/journals${qs({ status: tab })}`} name={'journals'} />
       </PageHeader>
 
-      {isAdmin && waiting > 0 ? (
-        <div className="banner" role="status">
-          <strong>{waiting} awaiting approval. </strong>
+      {canAccount && waiting > 0 ? (
+        <div className="banner warn" role="status">
+          <strong>{plural(waiting, 'journal')} awaiting approval. </strong>
           Nothing reaches the ledger until an administrator posts it.
         </div>
       ) : null}
@@ -517,7 +517,8 @@ export default function Journals() {
         <input
           type="search"
           aria-label="Search journals"
-          placeholder="Search number, narration, reference"
+          placeholder="Search journals"
+          title="Search by journal number, narration or reference"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value)
@@ -575,8 +576,8 @@ export default function Journals() {
       {open ? (
         <JournalDetail
           journal={open}
-          canPost={isAdmin}
-          canWithdraw={isAdmin || open.prepared_by_id === user?.id}
+          canPost={canAccount}
+          canWithdraw={canAccount || open.prepared_by_id === user?.id}
           busy={busy}
           onClose={() => setOpen(null)}
           onAction={act}

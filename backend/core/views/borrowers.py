@@ -14,7 +14,7 @@ from django.http import FileResponse
 from ..audit import audit
 from ..exceptions import BusinessRuleError, NotFound
 from ..models import Borrower, BorrowerDocument, Guarantor, Loan, LoanStatus
-from ..permissions import IsOfficer
+from ..permissions import CanBorrowers, IsAdmin
 from ..serializers import (
     BorrowerCreateSerializer,
     BorrowerDocumentSerializer,
@@ -25,7 +25,9 @@ from ..serializers import (
     GuarantorSerializer,
     LoanSerializer,
 )
+from ..services import borrowers as borrower_svc
 from ..services import bureau as bureau_svc
+from ..services import screening
 from ..services.loans import next_number
 from .helpers import loan_queryset, paginate, parse_int, with_arrears
 
@@ -43,7 +45,8 @@ def borrower_queryset():
                 total_outstanding=Coalesce(
                     Sum((F("loans__principal_outstanding")
                          + F("loans__interest_outstanding")
-                         + F("loans__penalties_outstanding")) * F("loans__fx_rate"),
+                         + F("loans__penalties_outstanding")
+                         + F("loans__charges_outstanding")) * F("loans__fx_rate"),
                         filter=active, output_field=_money),
                     Value(Decimal("0"), output_field=_money)),
             ))
@@ -60,12 +63,14 @@ def get_borrower_or_404(borrower_id) -> Borrower:
 def borrowers(request):
     if request.method == "GET":
         qs = borrower_queryset()
-        search = request.query_params.get("q")
-        if search:
+        # Every word has to match somewhere, so "Tariro Dube" finds the borrower
+        # whose first name is Tariro and surname Dube.
+        for word in (request.query_params.get("q") or "").split()[:5]:
             qs = qs.filter(
-                Q(first_name__icontains=search) | Q(last_name__icontains=search)
-                | Q(national_id__icontains=search) | Q(borrower_no__icontains=search)
-                | Q(phone__icontains=search) | Q(employer__icontains=search))
+                Q(first_name__icontains=word) | Q(last_name__icontains=word)
+                | Q(national_id__icontains=word) | Q(borrower_no__icontains=word)
+                | Q(phone__icontains=word) | Q(employer__icontains=word)
+                | Q(business_name__icontains=word))
         branch_id = parse_int(request, "branch_id")
         if branch_id:
             qs = qs.filter(branch_id=branch_id)
@@ -76,9 +81,9 @@ def borrowers(request):
             qs = qs.filter(is_blacklisted=True)
         return Response(paginate(request, qs.order_by("-id"), BorrowerSerializer))
 
-    # POST - officers and admins only
-    if not IsOfficer().has_permission(request, None):
-        return Response({"detail": IsOfficer.message}, status=status.HTTP_403_FORBIDDEN)
+    # POST - the borrowers right only
+    if not CanBorrowers().has_permission(request, None):
+        return Response({"detail": CanBorrowers.message}, status=status.HTTP_403_FORBIDDEN)
 
     body = BorrowerCreateSerializer(data=request.data)
     body.is_valid(raise_exception=True)
@@ -88,6 +93,7 @@ def borrowers(request):
         for g in guarantors:
             Guarantor.objects.create(borrower=borrower, **g)
         audit(request.user, "create", "borrower", borrower.id, borrower.full_name)
+        screening.screen_if_lists(borrower)
     return Response(BorrowerSerializer(get_borrower_or_404(borrower.id)).data,
                     status=status.HTTP_201_CREATED)
 
@@ -97,8 +103,8 @@ def borrower_detail(request, borrower_id: int):
     if request.method == "GET":
         return Response(BorrowerSerializer(get_borrower_or_404(borrower_id)).data)
 
-    if not IsOfficer().has_permission(request, None):
-        return Response({"detail": IsOfficer.message}, status=status.HTTP_403_FORBIDDEN)
+    if not CanBorrowers().has_permission(request, None):
+        return Response({"detail": CanBorrowers.message}, status=status.HTTP_403_FORBIDDEN)
 
     borrower = Borrower.objects.filter(pk=borrower_id).first()
     if borrower is None:
@@ -109,7 +115,40 @@ def borrower_detail(request, borrower_id: int):
         body.save()
         audit(request.user, "update", "borrower", borrower.id,
               str(list(body.validated_data.keys())))
+        if {"first_name", "last_name", "date_of_birth"} & set(body.validated_data):
+            screening.screen_if_lists(borrower)
     return Response(BorrowerSerializer(get_borrower_or_404(borrower_id)).data)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAdmin])
+def delete_borrower(request, borrower_id: int):
+    """Remove a borrower captured in error or as a test. An administrator's alone.
+
+    GET says whether they can go (and if not, why); POST deletes them, given a
+    reason and the borrower number typed back.
+    """
+    if request.method == "GET":
+        borrower = get_borrower_or_404(borrower_id)
+        blockers = borrower_svc.deletion_blockers(borrower)
+        return Response({"borrower_no": borrower.borrower_no, "can_delete": not blockers,
+                         "blockers": blockers})
+
+    reason = str(request.data.get("reason") or "").strip()
+    typed = str(request.data.get("confirm") or "").strip()
+    if not reason:
+        raise BusinessRuleError("Give a reason for deleting the borrower")
+    with transaction.atomic():
+        borrower = Borrower.objects.select_for_update().filter(pk=borrower_id).first()
+        if borrower is None:
+            raise NotFound("Borrower not found")
+        if typed.upper() != borrower.borrower_no.upper():
+            raise BusinessRuleError(f"Type the borrower number, {borrower.borrower_no}, to confirm")
+        summary = borrower_svc.delete_borrower(borrower)
+        audit(request.user, "delete", "borrower", borrower_id,
+              f"{summary['borrower_no']} {summary['name']} (ID {summary['national_id'] or '-'}), "
+              f"{summary['documents']} document(s) removed: {reason}")
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @api_view(["GET"])
@@ -119,7 +158,7 @@ def borrower_loans(request, borrower_id: int):
 
 
 @api_view(["POST"])
-@permission_classes([IsOfficer])
+@permission_classes([CanBorrowers])
 def add_guarantor(request, borrower_id: int):
     borrower = Borrower.objects.filter(pk=borrower_id).first()
     if borrower is None:
@@ -133,7 +172,7 @@ def add_guarantor(request, borrower_id: int):
 
 
 @api_view(["DELETE"])
-@permission_classes([IsOfficer])
+@permission_classes([CanBorrowers])
 def remove_guarantor(request, borrower_id: int, guarantor_id: int):
     guarantor = Guarantor.objects.filter(pk=guarantor_id, borrower_id=borrower_id).first()
     if guarantor is None:
@@ -162,8 +201,8 @@ def documents(request, borrower_id: int):
     if request.method == "GET":
         return Response(BorrowerDocumentSerializer(borrower.documents.all(), many=True).data)
 
-    if not IsOfficer().has_permission(request, None):
-        return Response({"detail": IsOfficer.message}, status=status.HTTP_403_FORBIDDEN)
+    if not CanBorrowers().has_permission(request, None):
+        return Response({"detail": CanBorrowers.message}, status=status.HTTP_403_FORBIDDEN)
 
     body = DocumentUploadSerializer(data=request.data)
     body.is_valid(raise_exception=True)
@@ -208,7 +247,7 @@ def download_document(request, borrower_id: int, document_id: int):
 
 
 @api_view(["DELETE"])
-@permission_classes([IsOfficer])
+@permission_classes([CanBorrowers])
 def delete_document(request, borrower_id: int, document_id: int):
     document = BorrowerDocument.objects.filter(pk=document_id, borrower_id=borrower_id).first()
     if document is None:
@@ -246,8 +285,8 @@ def bureau(request, borrower_id: int):
         return Response({**status_now, "latest_id": fresh.id if fresh else None,
                          "rows": BureauEnquirySerializer(rows, many=True).data})
 
-    if not IsOfficer().has_permission(request, None):
-        return Response({"detail": IsOfficer.message}, status=status.HTTP_403_FORBIDDEN)
+    if not CanBorrowers().has_permission(request, None):
+        return Response({"detail": CanBorrowers.message}, status=status.HTTP_403_FORBIDDEN)
     if not bureau_svc.describe()["configured"]:
         raise BusinessRuleError(
             "No credit bureau is configured. Set BUREAU_BACKEND in backend/.env once the "

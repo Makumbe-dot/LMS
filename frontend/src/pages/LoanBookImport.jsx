@@ -5,7 +5,7 @@ import DataTable from '../components/DataTable.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { Field, Kpi, PageHeader } from '../components/ui.jsx'
 import { downloadCsv, postForm } from '../lib/api.js'
-import { bytes, fmt, money, termShort, today } from '../lib/format.js'
+import { bytes, fmt, money, plural, termShort, today } from '../lib/format.js'
 import { PeriodNotice, useMinPostingDate } from '../lib/periods.jsx'
 
 /**
@@ -41,7 +41,7 @@ export default function LoanBookImport() {
       if (commit) {
         setResult(data)
         setPreview(null)
-        toast(`Brought over ${data.imported_rows} loan(s)`)
+        toast(`Brought over ${plural(data.imported_rows, 'loan')}`)
       } else {
         setPreview(data)
       }
@@ -88,7 +88,7 @@ export default function LoanBookImport() {
       </div>
 
       <div className="card">
-        <h3>1. The cut-over date and the file</h3>
+        <h3>The cut-over date and the file</h3>
         <div className="grid cols-3">
           <Field
             label="Cut-over date"
@@ -163,12 +163,12 @@ export default function LoanBookImport() {
             <Kpi
               label="Loans ready"
               value={`${preview.valid_rows} of ${preview.total_rows}`}
-              sub={`${preview.new_borrowers} new borrower(s)`}
+              sub={plural(preview.new_borrowers, 'new borrower')}
             />
             <Kpi label="Principal outstanding" value={money(preview.principal_outstanding)} />
             <Kpi label="In arrears at cut-over" value={money(preview.arrears)} />
             <div className="kpi">
-              <div className="label">2. Bring them over</div>
+              <div className="label">Bring them over</div>
               <div className="row" style={{ marginTop: 8 }}>
                 <button
                   type="button"
@@ -176,12 +176,14 @@ export default function LoanBookImport() {
                   disabled={busy || preview.valid_rows === 0 || preview.invalid_rows > 0}
                   onClick={() => send(true)}
                 >
-                  {busy ? 'Importing…' : `Import ${preview.valid_rows} loan(s)`}
+                  {busy ? 'Importing…' : `Import ${plural(preview.valid_rows, 'loan')}`}
                 </button>
               </div>
               <div className="sub">
                 {preview.invalid_rows
-                  ? `${preview.invalid_rows} row(s) need fixing first: it is all or nothing`
+                  ? `${plural(preview.invalid_rows, 'row')} ${
+                      preview.invalid_rows === 1 ? 'needs' : 'need'
+                    } fixing first: it is all or nothing`
                   : 'Every row checked'}
               </div>
             </div>

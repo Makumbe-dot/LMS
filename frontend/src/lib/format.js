@@ -77,8 +77,25 @@ export const dateOnly = (value) => (value ? String(value).slice(0, 10) : '-')
 export const dateTime = (value) =>
   value ? String(value).replace('T', ' ').slice(0, 19) : '-'
 
-/** "written_off" -> "written off" */
-export const humanise = (value) => String(value ?? '').replace(/_/g, ' ')
+/**
+ * A count with its noun: plural(1, 'loan') -> "1 loan", plural(3, 'loan') ->
+ * "3 loans", plural(2, 'facility', 'facilities') -> "2 facilities". In place
+ * of "loan(s)" and "1 loans".
+ */
+export const plural = (count, one, many = `${one}s`) => {
+  const n = Number(count ?? 0)
+  return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+}
+
+/**
+ * "written_off" -> "Written off". Sentence case, because these values land in
+ * table cells and select options as well as badges, and only a badge capitalises
+ * itself; "salary deduction" beside "Repayment" read as a raw code.
+ */
+export const humanise = (value) => {
+  const text = String(value ?? '').replace(/_/g, ' ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -101,10 +118,24 @@ export function monthName(yearMonth) {
 }
 
 /** Add months to an ISO date string, clamping to month end. */
+/** The last day of the month that starts at `firstIso`: an inclusive period end. */
+export function monthEndIso(firstIso) {
+  const [y, m] = firstIso.split('-').map(Number)
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+}
+
 export function addMonthsIso(iso, months) {
   const [y, m, d] = iso.split('-').map(Number)
   const target = new Date(Date.UTC(y, m - 1 + months, 1))
   const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
   target.setUTCDate(Math.min(d, lastDay))
   return target.toISOString().slice(0, 10)
+}
+
+/** Where a borrower's money comes from. Everyone but the employed is assessed on a business. */
+export const INCOME_SOURCES = {
+  employed: 'Employed (salary)',
+  self_employed: 'Own business',
+  informal: 'Informal trader',
+  farmer: 'Farmer',
 }

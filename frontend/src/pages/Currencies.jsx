@@ -6,15 +6,27 @@ import { useToast } from '../components/Toast.jsx'
 import { ErrorBanner, Field, KeyValues, Kpi, Loading, PageHeader } from '../components/ui.jsx'
 import { del, get, post, qs } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
-import { dateTime, fmt, money, num, today } from '../lib/format.js'
+import { revaluedBalance, revaluedKind } from '../lib/currency.js'
+import { dateTime, fmt, money, num, plural, today } from '../lib/format.js'
 import { useApi } from '../lib/useApi.js'
 
 const rate6 = (value) => (num(value) === null ? '-' : Number(value).toFixed(6))
+/** As the Reserve Bank quotes it: units of the currency per 1 of the base, e.g. ZWG 26.7543. */
+const rbz = (row) => {
+  const quoted = num(row.quoted_rate)
+  if (quoted !== null) return quoted.toFixed(4)
+  const rate = num(row.rate)
+  return rate ? (1 / rate).toFixed(4) : '-'
+}
+/** A rate this many days old is shown as needing today's figure. */
+const STALE_AFTER_DAYS = 3
+const daysOld = (iso) =>
+  iso ? Math.floor((Date.parse(today()) - Date.parse(iso)) / 86_400_000) : null
 
 /** A movement, said in words as well as colour. */
 function Movement({ value, currency }) {
   const n = num(value) ?? 0
-  if (n === 0) return <span className="muted">nothing to post</span>
+  if (n === 0) return <span className="muted">Nothing to post</span>
   return (
     <span className={n > 0 ? 'tag-ok' : 'tag-danger'}>
       {n > 0 ? '+' : ''}
@@ -24,9 +36,10 @@ function Movement({ value, currency }) {
 }
 
 /**
- * The exchange-rate table and the month-end revaluation of foreign-currency
- * loans. The ledger is kept in the organisation's currency; a loan in another
- * is carried at its booked rate until a run here moves it to the closing rate.
+ * The exchange-rate table and the month-end revaluation of foreign-currency loans,
+ * savings accounts and funding facilities. The ledger is kept in the organisation's
+ * currency; a balance in another is carried at its booked rate until a run here
+ * moves it to the closing rate.
  */
 export default function Currencies() {
   const { can } = useAuth()
@@ -36,9 +49,13 @@ export default function Currencies() {
   const runs = useApi('/api/currencies/revaluations?page_size=12')
   const [adding, setAdding] = useState(false)
   const [asOf, setAsOf] = useState(today())
+  // The rate form's live preview: what the RBZ figure means the other way round.
+  const [draftCode, setDraftCode] = useState('ZWG')
+  const [draftQuoted, setDraftQuoted] = useState('')
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
-  const isAdmin = can('admin')
+  const canSetup = can('setup')
+  const canAccount = can('accounting')
 
   const base = overview.data?.base_currency
 
@@ -80,11 +97,21 @@ export default function Currencies() {
   }
 
   async function postRevaluation() {
-    if (!window.confirm(`Restate every open foreign-currency loan at the rates for ${asOf}?`)) return
+    if (
+      !window.confirm(
+        `Restate every open foreign-currency loan, savings account and facility at the rates for ${asOf}?`,
+      )
+    )
+      return
     setBusy(true)
     try {
       const run = await post('/api/currencies/revaluations', { as_of: asOf })
-      toast(`${run.run_no}: ${run.loans_revalued} loans restated, movement ${money(run.movement)}`)
+      toast(
+        `${run.run_no}: ${plural(run.loans_revalued, 'loan')}, ` +
+          `${plural(run.savings_revalued, 'savings account')} and ` +
+          `${plural(run.facilities_revalued, 'facility', 'facilities')} restated, ` +
+          `movement ${money(run.movement)}`,
+      )
       setPreview(null)
       runs.reload()
       overview.reload()
@@ -100,6 +127,9 @@ export default function Currencies() {
   if (!overview.data) return null
 
   const others = overview.data.currencies || []
+  const rateRows = rates.data?.results || rates.data?.rows || []
+  // Rates keyed in before "set by" was recorded have no name; a column of dashes says nothing.
+  const anySetBy = rateRows.some((r) => r.set_by_name)
 
   return (
     <>
@@ -107,7 +137,7 @@ export default function Currencies() {
         title="Currencies"
         meta={`The ledger is kept in ${base}. A loan in another currency is carried at its booked rate until a revaluation moves it to the closing rate.`}
       >
-        {isAdmin ? (
+        {canSetup ? (
           <button type="button" className="btn primary" onClick={() => setAdding(true)}>
             Add a rate
           </button>
@@ -116,20 +146,41 @@ export default function Currencies() {
 
       <div className="grid cols-4">
         <Kpi icon="coins" tone="brand" label="Base currency" value={base} sub="ledger, savings and tills" />
-        {others.map((c) => (
+        {others.map((c) => {
+          const age = daysOld(c.rate_date)
+          const stale = c.rate && age !== null && age > STALE_AFTER_DAYS
+          return (
           <Kpi
             key={c.code}
             icon="percent"
-            tone={c.rate ? 'slate' : 'amber'}
-            label={`${c.code} rate`}
-            value={c.rate ? rate6(c.rate) : 'No rate'}
+            tone={c.rate && !stale ? 'slate' : 'amber'}
+            label={`${c.code} per 1 ${base} · RBZ mid`}
+            value={c.rate ? rbz(c) : 'No rate'}
             sub={
-              c.rate
-                ? `${base} per ${c.code}, from ${c.rate_date} · ${c.open_loans} open loan${c.open_loans === 1 ? '' : 's'}`
-                : 'add one before a loan is quoted'
+              c.rate ? (
+                <>
+                  {base} {rate6(c.rate)} per {c.code}, from{' '}
+                  <span style={{ whiteSpace: 'nowrap' }}>{c.rate_date}</span>
+                  {stale ? (
+                    <>
+                      <br />
+                      <strong>{age} days old: add today&rsquo;s RBZ mid rate</strong>
+                    </>
+                  ) : null}
+                  <br />
+                  {plural(c.open_loans, 'open loan')}
+                  {c.open_savings ? `, ${plural(c.open_savings, 'savings account')}` : ''}
+                  {c.open_facilities
+                    ? `, ${plural(c.open_facilities, 'facility', 'facilities')}`
+                    : ''}
+                </>
+              ) : (
+                'add one before a loan is quoted'
+              )
             }
           />
-        ))}
+          )
+        })}
       </div>
       {others.length === 0 ? (
         <p className="muted">
@@ -138,99 +189,105 @@ export default function Currencies() {
         </p>
       ) : null}
 
-      <div className="grid cols-2" style={{ alignItems: 'start' }}>
-        <div className="card">
-          <h3>Exchange rates</h3>
-          <p className="chart-sub">
-            {base} per one unit of the currency. The rate for a date is the latest on or before it.
-          </p>
-          {rates.loading && !rates.data ? (
-            <Loading what="Loading rates" />
-          ) : (
-            <DataTable
-              caption="Exchange rates"
-              rows={rates.data?.results || rates.data?.rows || []}
-              empty="No rates yet"
-              columns={[
-                { key: 'code', header: 'Currency', render: (r) => r.code },
-                { key: 'date', header: 'From', render: (r) => r.rate_date },
-                { key: 'rate', header: `${base} per 1`, num: true, render: (r) => rate6(r.rate) },
-                { key: 'note', header: 'Note', render: (r) => r.note || '-' },
-                { key: 'by', header: 'Set by', render: (r) => r.set_by_name || '-' },
-                {
-                  key: 'actions',
-                  header: '',
-                  render: (r) =>
-                    isAdmin ? (
-                      <button type="button" className="btn small" onClick={() => removeRate(r)}>
-                        Delete
-                      </button>
-                    ) : null,
-                },
-              ]}
-            />
-          )}
-        </div>
+      <div className="card">
+        <h3>Exchange rates</h3>
+        <p className="chart-sub">
+          As the Reserve Bank of Zimbabwe quotes them: units of the currency per 1 {base}, at its
+          mid rate. The rate for a date is the latest on or before it, so add each day&rsquo;s RBZ
+          rate as it is published.
+        </p>
+        {rates.loading && !rates.data ? (
+          <Loading what="Loading rates" />
+        ) : (
+          <DataTable
+            caption="Exchange rates"
+            rows={rateRows}
+            empty="No rates yet"
+            columns={[
+              { key: 'code', header: 'Currency', render: (r) => r.code },
+              { key: 'date', header: 'From', render: (r) => r.rate_date },
+              { key: 'rbz', header: `Per 1 ${base} (RBZ mid)`, num: true, render: (r) => rbz(r) },
+              { key: 'rate', header: `${base} per 1`, num: true, render: (r) => rate6(r.rate) },
+              { key: 'note', header: 'Note', render: (r) => r.note || '-' },
+              ...(anySetBy
+                ? [{ key: 'by', header: 'Set by', render: (r) => r.set_by_name || '-' }]
+                : []),
+              {
+                key: 'actions',
+                header: '',
+                render: (r) =>
+                  canSetup ? (
+                    <button type="button" className="btn small" onClick={() => removeRate(r)}>
+                      Delete
+                    </button>
+                  ) : null,
+              },
+            ]}
+          />
+        )}
+      </div>
 
-        <div className="card">
-          <h3>Month-end revaluation</h3>
-          <p className="chart-sub">
-            Restates every open foreign-currency loan at the closing rate; the difference goes to
-            4800 Exchange differences. Run it after the month's closing rates are entered.
-          </p>
-          <div className="row" style={{ marginBottom: 12 }}>
-            <label className="field inline">
-              <span className="label-text">As at</span>
-              <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
-            </label>
-            <button type="button" className="btn" onClick={loadPreview} disabled={busy}>
-              Preview
+      <div className="card">
+        <h3>Month-end revaluation</h3>
+        <p className="chart-sub">
+          Restates every open foreign-currency loan, savings account and funding facility at
+          the closing rate; the difference goes to 4800 Exchange differences. Run it after the
+          month's closing rates are entered.
+        </p>
+        <div className="row" style={{ marginBottom: 12 }}>
+          <label className="field inline">
+            <span className="label-text">As at</span>
+            <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
+          </label>
+          <button type="button" className="btn" onClick={loadPreview} disabled={busy}>
+            Preview
+          </button>
+          {canAccount && preview && preview.lines.length > 0 && !preview.missing_rates.length ? (
+            <button type="button" className="btn primary" onClick={postRevaluation} disabled={busy}>
+              Post revaluation
             </button>
-            {isAdmin && preview && preview.lines.length > 0 && !preview.missing_rates.length ? (
-              <button type="button" className="btn primary" onClick={postRevaluation} disabled={busy}>
-                Post revaluation
-              </button>
-            ) : null}
-          </div>
-          {preview ? (
-            <>
-              {preview.missing_rates.length ? (
-                <p className="banner">
-                  No rate on or before {preview.as_of} for {preview.missing_rates.join(', ')}.
-                </p>
-              ) : null}
-              <KeyValues
-                items={[
-                  ['Loans to restate', preview.loans],
-                  ['Movement', <Movement key="m" value={preview.movement} currency={base} />],
-                ]}
-              />
-              {preview.lines.length ? (
-                <DataTable
-                  caption="Revaluation preview"
-                  rows={preview.lines}
-                  rowKey={(r) => r.loan_id}
-                  columns={[
-                    { key: 'loan', header: 'Loan', render: (r) => r.loan_no },
-                    { key: 'borrower', header: 'Borrower', render: (r) => r.borrower },
-                    {
-                      key: 'outstanding',
-                      header: 'Outstanding',
-                      num: true,
-                      render: (r) =>
-                        `${r.currency} ${fmt(num(r.principal_outstanding) + num(r.penalties_outstanding) + num(r.charges_outstanding))}`,
-                    },
-                    { key: 'old', header: 'Booked at', num: true, render: (r) => rate6(r.old_rate) },
-                    { key: 'new', header: 'Closing', num: true, render: (r) => rate6(r.new_rate) },
-                    { key: 'move', header: `Movement (${base})`, num: true, render: (r) => fmt(r.movement) },
-                  ]}
-                />
-              ) : (
-                <p className="muted">No open foreign-currency loans.</p>
-              )}
-            </>
           ) : null}
         </div>
+        {preview ? (
+          <>
+            {preview.missing_rates.length ? (
+              <p className="banner">
+                No rate on or before {preview.as_of} for {preview.missing_rates.join(', ')}.
+              </p>
+            ) : null}
+            <KeyValues
+              items={[
+                ['Loans to restate', preview.loans],
+                ['Savings accounts to restate', preview.savings_accounts ?? 0],
+                ['Facilities to restate', preview.facilities ?? 0],
+                ['Movement', <Movement key="m" value={preview.movement} currency={base} />],
+              ]}
+            />
+            {preview.lines.length ? (
+              <DataTable
+                caption="Revaluation preview"
+                rows={preview.lines}
+                rowKey={(r) => `${r.kind || 'loan'}-${r.reference || r.loan_no}`}
+                columns={[
+                  { key: 'kind', header: 'What', render: (r) => revaluedKind(r) },
+                  { key: 'ref', header: 'Number', render: (r) => r.reference || r.loan_no },
+                  { key: 'holder', header: 'Borrower, member or funder', render: (r) => r.holder || r.borrower },
+                  {
+                    key: 'outstanding',
+                    header: 'Balance',
+                    num: true,
+                    render: (r) => `${r.currency} ${fmt(revaluedBalance(r))}`,
+                  },
+                  { key: 'old', header: 'Booked at', num: true, render: (r) => rate6(r.old_rate) },
+                  { key: 'new', header: 'Closing', num: true, render: (r) => rate6(r.new_rate) },
+                  { key: 'move', header: `Movement (${base})`, num: true, render: (r) => fmt(r.movement) },
+                ]}
+              />
+            ) : (
+              <p className="muted">No open foreign-currency loans, savings or facilities.</p>
+            )}
+          </>
+        ) : null}
       </div>
 
       <div className="card">
@@ -246,6 +303,8 @@ export default function Currencies() {
               { key: 'run', header: 'Run', render: (r) => r.run_no },
               { key: 'as_of', header: 'As at', render: (r) => r.as_of },
               { key: 'loans', header: 'Loans', num: true, render: (r) => r.loans_revalued },
+              { key: 'savings', header: 'Savings', num: true, render: (r) => r.savings_revalued ?? 0 },
+              { key: 'facilities', header: 'Facilities', num: true, render: (r) => r.facilities_revalued ?? 0 },
               {
                 key: 'movement',
                 header: 'Movement',
@@ -265,23 +324,42 @@ export default function Currencies() {
           title="Add an exchange rate"
           submitLabel="Save rate"
           busy={busy}
-          onClose={() => setAdding(false)}
+          onClose={() => {
+            setAdding(false)
+            setDraftQuoted('')
+          }}
           onSubmit={addRate}
         >
           <div className="grid cols-3">
-            <Field label="Currency" name="code" required maxLength={8} placeholder="ZWG" />
+            <Field
+              label="Currency"
+              name="code"
+              required
+              maxLength={8}
+              defaultValue="ZWG"
+              onChange={(e) => setDraftCode(e.target.value.toUpperCase())}
+            />
             <Field label="From" name="rate_date" type="date" required defaultValue={today()} />
             <Field
-              label={`${base} per 1`}
-              name="rate"
+              label={`${draftCode || 'ZWG'} per 1 ${base}`}
+              name="quoted_rate"
               type="number"
-              step="0.000001"
+              step="0.0001"
               min="0"
               required
-              hint={`How much ${base} one unit of the currency is worth`}
+              placeholder="26.7543"
+              onChange={(e) => setDraftQuoted(e.target.value)}
+              hint="The Reserve Bank's mid rate, as it publishes it"
             />
           </div>
-          <Field label="Note" name="note" placeholder="Reserve Bank mid-rate" />
+          {(num(draftQuoted) ?? 0) > 0 ? (
+            <p className="muted" style={{ marginTop: 0 }}>
+              {draftCode || 'ZWG'} {Number(draftQuoted).toLocaleString('en-US', { maximumFractionDigits: 6 })}{' '}
+              to {base} 1, so one {draftCode || 'ZWG'} is worth {base}{' '}
+              {(1 / Number(draftQuoted)).toFixed(6)}.
+            </p>
+          ) : null}
+          <Field label="Note" name="note" defaultValue="RBZ interbank mid rate" />
         </FormModal>
       ) : null}
     </>
