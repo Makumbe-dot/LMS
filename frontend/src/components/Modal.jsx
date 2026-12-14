@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-export default function Modal({ title, onClose, wide = false, children, footer }) {
+export default function Modal({ title, onClose, wide = false, narrow = false, children, footer }) {
   const panel = useRef(null)
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export default function Modal({ title, onClose, wide = false, children, footer }
       }}
     >
       <div
-        className={`modal-panel ${wide ? 'wide' : ''}`}
+        className={`modal-panel ${wide ? 'wide' : narrow ? 'narrow' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}

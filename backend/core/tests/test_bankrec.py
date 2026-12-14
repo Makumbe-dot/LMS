@@ -6,7 +6,6 @@ honestly: exact amounts only, one entry per line, cash never on a bank
 statement, and the ambiguous left for a person rather than guessed.
 """
 from datetime import date
-from decimal import Decimal
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 

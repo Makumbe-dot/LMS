@@ -118,7 +118,12 @@ export default function GlobalSearch() {
         ref={inputRef}
         type="search"
         value={term}
-        placeholder="Search borrowers, loans and pages"
+        // The full prompt was cut to "Search borrowers, loans a" on a phone.
+        placeholder={
+          window.matchMedia?.('(max-width: 560px)').matches
+            ? 'Search'
+            : 'Search borrowers, loans and pages'
+        }
         aria-label="Search borrowers, loans and pages"
         onChange={(e) => {
           setTerm(e.target.value)

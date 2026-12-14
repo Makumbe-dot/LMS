@@ -4,7 +4,7 @@ import DataTable from '../components/DataTable.jsx'
 import { useToast } from '../components/Toast.jsx'
 import { Check, Kpi, PageHeader } from '../components/ui.jsx'
 import { postForm } from '../lib/api.js'
-import { bytes, fmt, money } from '../lib/format.js'
+import { bytes, fmt, humanise, money, plural } from '../lib/format.js'
 import { PeriodNotice } from '../lib/periods.jsx'
 
 const SAMPLE = `loan_no,amount,date,method,reference
@@ -45,7 +45,7 @@ export default function BulkImport() {
       if (commit) {
         setResult(data)
         setPreview(null)
-        toast(`Posted ${data.posted_rows} repayment(s) totalling ${money(data.total_amount)}`)
+        toast(`Posted ${plural(data.posted_rows, 'repayment')} totalling ${money(data.total_amount)}`)
       } else {
         setPreview(data)
       }
@@ -156,7 +156,7 @@ export default function BulkImport() {
                   disabled={busy || preview.valid_rows === 0}
                   onClick={() => send(true)}
                 >
-                  {busy ? 'Posting…' : `Post ${preview.valid_rows} repayment(s)`}
+                  {busy ? 'Posting…' : `Post ${plural(preview.valid_rows, 'repayment')}`}
                 </button>
               </div>
               {preview.invalid_rows ? (
@@ -190,7 +190,7 @@ export default function BulkImport() {
               { key: 'borrower', header: 'Borrower', render: (r) => r.borrower || '-' },
               { key: 'amount', header: 'Amount', num: true, render: (r) => fmt(r.amount) },
               { key: 'date', header: 'Date', render: (r) => r.date },
-              { key: 'method', header: 'Method', render: (r) => r.method },
+              { key: 'method', header: 'Method', render: (r) => (r.method ? humanise(r.method) : '-') },
               { key: 'reference', header: 'Reference', render: (r) => r.reference || '-' },
               {
                 key: 'error',

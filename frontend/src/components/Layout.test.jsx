@@ -5,6 +5,11 @@ import { Route, Routes } from 'react-router-dom'
 import { ADMIN, TELLER, VIEWER, renderPage, stubApi } from '../test/harness.jsx'
 import Layout, { findPage } from './Layout.jsx'
 
+// The install dialog draws a code for a phone's camera; jsdom has no canvas.
+vi.mock('qrcode', () => ({
+  default: { toDataURL: vi.fn(async () => 'data:image/png;base64,AAAA') },
+}))
+
 function renderShell(route, user = ADMIN, counts = {}) {
   stubApi({
     get: {
@@ -33,7 +38,7 @@ describe('the sidebar', () => {
     expect(within(nav).getByRole('link', { name: /customers/i })).not.toHaveAttribute('aria-current')
     // The ledger is a tab of Accounting now, not a row of its own.
     expect(within(nav).queryByRole('link', { name: /general ledger/i })).toBeNull()
-    expect(within(nav).getAllByRole('link')).toHaveLength(11)
+    expect(within(nav).getAllByRole('link')).toHaveLength(12)
   })
 
   it('groups the entries under captions', () => {
@@ -59,7 +64,7 @@ describe('the sidebar', () => {
     renderShell('/dashboard', ADMIN, { pending_applications: 3, loans_in_arrears: 1 })
     const nav = screen.getByRole('navigation', { name: 'Main' })
     expect(
-      await within(nav).findByRole('link', { name: /loans.*3 applications waiting/i }),
+      await within(nav).findByRole('link', { name: /loans.*3 loans awaiting approval/i }),
     ).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: /collections.*1 loan in arrears/i })).toBeInTheDocument()
     // Nothing waiting, no badge.
@@ -94,11 +99,11 @@ describe('the tabs of a section', () => {
   })
 
   it('are not shown for an entry with a single page', () => {
-    renderShell('/loans')
+    renderShell('/savings')
     expect(screen.queryByRole('navigation', { name: /pages$/ })).toBeNull()
   })
 
-  it('leave out a page the role cannot open', () => {
+  it('leave out a page the user has no right to open', () => {
     renderShell('/collections', VIEWER)
     const tabs = screen.getByRole('navigation', { name: 'Collections pages' })
     expect(within(tabs).getByRole('link', { name: /arrears/i })).toBeInTheDocument()
@@ -107,11 +112,18 @@ describe('the tabs of a section', () => {
 })
 
 describe('the top bar', () => {
-  it('names the section and page', () => {
+  it('names the sidebar entry and the page', () => {
     renderShell('/bank-reconciliation')
     const crumbs = screen.getByRole('navigation', { name: 'You are here' })
-    expect(crumbs).toHaveTextContent('Finance')
+    expect(crumbs).toHaveTextContent('Accounting')
     expect(crumbs).toHaveTextContent('Bank reconciliation')
+  })
+
+  it('names the section when the entry would repeat the page', () => {
+    renderShell('/loans')
+    const crumbs = screen.getByRole('navigation', { name: 'You are here' })
+    expect(crumbs).toHaveTextContent('Lending')
+    expect(crumbs).toHaveTextContent('Loans')
   })
 
   it('keeps sign out and my account in the avatar menu', async () => {
@@ -120,6 +132,17 @@ describe('the top bar', () => {
     expect(screen.getByRole('menuitem', { name: /my account/i })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('menuitem', { name: /sign out/i }))
     expect(auth.signOut).toHaveBeenCalled()
+  })
+
+  it('offers to install the app from the avatar menu', async () => {
+    renderShell('/dashboard')
+    await userEvent.click(screen.getByRole('button', { name: /account menu/i }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /install the app/i }))
+    // The menu closes behind it; the dialog stays.
+    expect(screen.queryByRole('menu')).toBeNull()
+    const dialog = screen.getByRole('dialog', { name: 'Install the app' })
+    // Outside the top bar, which would otherwise box it in (see Layout.jsx).
+    expect(screen.getByRole('banner')).not.toContainElement(dialog)
   })
 
   it('finds a page by name from the search box', async () => {

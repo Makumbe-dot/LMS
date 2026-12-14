@@ -1,0 +1,63 @@
+# Rendered by the nginx image at start; ${BACKEND_URL} comes from the environment.
+
+# Keep the scheme an outer TLS-terminating proxy reports, so Django (which trusts
+# X-Forwarded-Proto when DEBUG is off) knows the request arrived over HTTPS.
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    ''      $scheme;
+}
+
+# No nginx version in error pages or the Server header.
+server_tokens off;
+
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    # Above MAX_UPLOAD_BYTES (10 MB by default), so Django gives the useful error.
+    client_max_body_size 25m;
+
+    # The API and the Django admin belong to the backend. Their responses carry
+    # borrower and ledger data, so neither the browser nor a CDN in front (such as
+    # Cloudflare) may keep a copy. Django sets these security headers itself.
+    location ~ ^/(api|admin)(/|$) {
+        proxy_pass ${BACKEND_URL};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        # Statements and the year-end workbook can take a while to build.
+        proxy_read_timeout 120s;
+        add_header Cache-Control "no-store" always;
+    }
+
+    # The admin's and the browsable API's static files, which WhiteNoise serves
+    # with its own long cache headers.
+    location ~ ^/static(/|$) {
+        proxy_pass ${BACKEND_URL};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+    }
+
+    # Vite fingerprints everything under /assets, so it can be cached forever.
+    # (add_header in a location replaces the server's, so each location that adds
+    # one repeats the security headers.)
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # Everything else is a client-side route: hand back the SPA, never cached,
+    # so a new build is picked up on the next load. It is never framed by another
+    # site, which stops clickjacking of the sign-in and approval screens.
+    location / {
+        add_header Cache-Control "no-cache";
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "same-origin" always;
+        try_files $uri $uri/ /index.html;
+    }
+}

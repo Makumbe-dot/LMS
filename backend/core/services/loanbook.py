@@ -39,7 +39,7 @@ Two decisions worth knowing:
 """
 import csv
 import io
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
@@ -111,6 +111,10 @@ def _decimal(value: str, label: str, *, required: bool = True, minimum=ZERO) -> 
         number = Decimal(value.replace(",", ""))
     except InvalidOperation:
         raise ValueError(f"{label} '{value}' is not a number")
+    # "NaN" and "Infinity" parse as decimals, then fail every comparison with an
+    # error that is not a ValueError; and the columns hold twelve digits.
+    if not number.is_finite() or abs(number) >= Decimal("1e12"):
+        raise ValueError(f"{label} '{value}' is not a number this system can hold")
     if number < minimum:
         raise ValueError(f"{label} cannot be below {minimum}")
     return number
@@ -209,11 +213,14 @@ def validate(rows: list[dict], cutover: date) -> dict:
     calendar = workdays.load()
     branches = {b.code.lower(): b for b in Branch.objects.all()}
     ids = [r.get("national_id") for r in rows if r.get("national_id")]
-    borrowers = {b.national_id: b for b in Borrower.objects.filter(national_id__in=ids)}
-    open_ids = set(Loan.objects.filter(
+    # Keyed without regard to case, as the database compares them (and as commit
+    # finds the borrower): 63-123456a63 in the file is the 63-123456A63 on the
+    # register, with whatever open loan that borrower already has.
+    borrowers = {b.national_id.upper(): b for b in Borrower.objects.filter(national_id__in=ids)}
+    open_ids = {n.upper() for n in Loan.objects.filter(
         borrower__national_id__in=ids,
         status__in=[LoanStatus.PENDING, LoanStatus.APPROVED, LoanStatus.ACTIVE],
-    ).values_list("borrower__national_id", flat=True))
+    ).values_list("borrower__national_id", flat=True)}
     refs = [r.get("external_ref") for r in rows if r.get("external_ref")]
     imported = set(Loan.objects.filter(external_ref__in=refs).values_list("external_ref",
                                                                           flat=True))
@@ -231,10 +238,10 @@ def validate(rows: list[dict], cutover: date) -> dict:
         try:
             if not national_id:
                 raise ValueError("national_id is blank")
-            if national_id in seen_ids:
+            if national_id.upper() in seen_ids:
                 raise ValueError(f"{national_id} appears twice in the file; a borrower has one "
                                  f"open loan at a time")
-            seen_ids.add(national_id)
+            seen_ids.add(national_id.upper())
             ref = row.get("external_ref")
             if ref and ref in imported:
                 raise ValueError(f"{ref} has already been imported")
@@ -246,7 +253,7 @@ def validate(rows: list[dict], cutover: date) -> dict:
             if product is None:
                 raise ValueError(f"No product with code '{row.get('product_code')}'")
 
-            borrower = borrowers.get(national_id)
+            borrower = borrowers.get(national_id.upper())
             if borrower is None:
                 missing = [f for f in ("first_name", "last_name", "phone") if not row.get(f)]
                 if missing:
@@ -263,7 +270,7 @@ def validate(rows: list[dict], cutover: date) -> dict:
                 result["borrower"] = f"{row['first_name']} {row['last_name']}"
                 result["new_borrower"] = True
             else:
-                if national_id in open_ids:
+                if national_id.upper() in open_ids:
                     raise ValueError(f"{borrower.full_name} already has an open loan here")
                 payday = borrower.payday
                 result["borrower"] = borrower.full_name
@@ -403,7 +410,7 @@ def _bring_over(borrower: Borrower, product: LoanProduct, plan: dict, row: dict,
         principal_component=loan.principal_outstanding,
         penalty_component=loan.penalties_outstanding, posted_by=user,
         reference=row.get("external_ref") or None,
-        narration=(f"Opening balance brought forward"
+        narration=("Opening balance brought forward"
                    + (f" from {row['external_ref']}" if row.get("external_ref") else "")
                    + f": {plan['paid']} paid of the original {plan['principal']}"),
     )

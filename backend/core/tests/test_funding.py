@@ -14,7 +14,6 @@ from decimal import Decimal
 
 from core.models import (
     CapitalTransaction,
-    CapitalTxnType,
     FacilityTransaction,
     FacilityTxnType,
     FundingFacility,
@@ -314,12 +313,13 @@ class BorrowingInterestTests(FundingBase):
         by_code = {r["code"]: r["balance"] for r in gl.trial_balance()["rows"]}
         self.assertEqual(by_code["5300"], dec("200.00"), "one month accrued, one month expensed")
 
-    def test_a_month_in_a_closed_period_is_skipped_and_named(self):
-        """Neither posted into a closed month nor silently dropped.
+    def test_a_month_in_a_closed_period_is_posted_late_and_named(self):
+        """Neither posted into a closed month nor dropped.
 
         Refusing the whole run would make a book with any closed period
-        un-accruable forever; dropping the month quietly would lose a real debt with
-        both sides of the 2110 check wrong together.
+        un-accruable forever. Skipping the month lost it for good: the cursor moved
+        on, so reopening the period found nothing left to accrue, with both sides
+        of the 2110 check wrong together.
         """
         from core.services import periods
 
@@ -329,13 +329,15 @@ class BorrowingInterestTests(FundingBase):
 
         result = svc.accrue_interest(date(2026, 5, 1), facility)
 
-        self.assertEqual(result["months_skipped"], 1)
-        self.assertIn("2026-02-01", result["skipped"][0])
-        self.assertEqual(result["months_posted"], 3)
-        self.assertEqual(result["interest_accrued"], dec("600.00"))
+        self.assertEqual(result["months_late"], 1)
+        self.assertIn("2026-02-01", result["late"][0])
+        self.assertEqual(result["months_posted"], 4)
+        self.assertEqual(result["interest_accrued"], dec("800.00"))
+        late = FacilityTransaction.objects.get(txn_type=FacilityTxnType.INTEREST_ACCRUAL,
+                                               narration__contains="posted late")
+        self.assertEqual(late.txn_date, date(2026, 3, 1), "the first date still open")
         facility.refresh_from_db()
-        self.assertEqual(facility.last_accrual_date, date(2026, 5, 1),
-                         "the cursor still advances, or the skipped month is retried forever")
+        self.assertEqual(facility.last_accrual_date, date(2026, 5, 1))
         self.assertTrue(gl.reconciliation()["agrees"])
 
     def test_an_accrual_cannot_be_reversed(self):

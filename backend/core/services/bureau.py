@@ -168,7 +168,21 @@ class HttpBackend(Backend):
             except (ValueError, ArithmeticError):
                 return default
 
+        def as_money(key):
+            raw = str(pick(key, 0) or 0).replace(",", "").strip()
+            try:
+                value = Decimal(raw)
+            except ArithmeticError:
+                return Decimal("0.00")
+            return value.quantize(Decimal("0.01")) if value.is_finite() else Decimal("0.00")
+
         score = pick("score")
+        # An answer that carries none of the figures asked for ("subject not
+        # found", an error body sent with HTTP 200, a path set up wrong) is not a
+        # clean report: read as one, it would score as a borrower with no debts.
+        if score is None and pick("open_accounts") is None:
+            raise BureauError("The bureau's answer has no score and no account figures; "
+                              f"it said: {raw[:200]}")
         return Report(
             provider=self.name,
             score=as_int("score") if score is not None else None,
@@ -177,7 +191,7 @@ class HttpBackend(Backend):
             accounts_in_arrears=as_int("accounts_in_arrears"),
             defaults=as_int("defaults"),
             worst_days_in_arrears=as_int("worst_days_in_arrears"),
-            total_exposure=Decimal(str(pick("total_exposure", 0) or 0)).quantize(Decimal("0.01")),
+            total_exposure=as_money("total_exposure"),
             reference=(str(pick("reference")) if pick("reference") is not None else None),
             summary="",
             # Only the figures the paths named, never the whole response: a bureau

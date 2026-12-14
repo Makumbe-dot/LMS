@@ -18,7 +18,7 @@ def loan_queryset(with_transactions: bool = False):
     instalment to compute one number per loan is pure cost.
     """
     qs = (Loan.objects
-          .select_related("borrower", "product", "officer", "branch")
+          .select_related("borrower", "product", "officer", "collector", "branch")
           .prefetch_related(Prefetch("instalments", queryset=Instalment.objects.order_by("number"))))
     if with_transactions:
         qs = qs.prefetch_related(
@@ -26,7 +26,17 @@ def loan_queryset(with_transactions: bool = False):
     return qs
 
 
-def get_loan_or_404(loan_id, with_transactions: bool = False) -> Loan:
+def get_loan_or_404(loan_id, with_transactions: bool = False, lock: bool = False) -> Loan:
+    """The loan, with what its pages need.
+
+    `lock` (inside a transaction) first takes the loan's row and holds it until
+    the transaction ends, then reads. Every action that moves money or changes the
+    loan's state reads the schedule, works out the new balances in Python and
+    writes them back; two at once would each start from the same figures and the
+    second would overwrite the first, while both reached the ledger.
+    """
+    if lock:
+        Loan.objects.select_for_update().filter(pk=loan_id).values_list("pk", flat=True).first()
     loan = loan_queryset(with_transactions).filter(pk=loan_id).first()
     if loan is None:
         raise NotFound("Loan not found")
@@ -53,6 +63,18 @@ def arrears_from_annotation(loan: Loan) -> Loan:
     return loan
 
 
+# What a spreadsheet opening a CSV takes for the start of a formula.
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(value):
+    """Text that would open in Excel as a formula, made plain text by a leading
+    apostrophe. Numbers and dates are left as they are."""
+    if isinstance(value, str) and value.startswith(_FORMULA_START):
+        return "'" + value
+    return value
+
+
 def csv_response(rows: list[dict], name: str) -> HttpResponse:
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="{name}.csv"'
@@ -60,7 +82,7 @@ def csv_response(rows: list[dict], name: str) -> HttpResponse:
         writer = csv.DictWriter(response, fieldnames=list(rows[0].keys()),
                                lineterminator="\r\n")
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows({k: _csv_safe(v) for k, v in row.items()} for row in rows)
     return response
 
 

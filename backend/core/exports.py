@@ -27,7 +27,7 @@ MAX_WIDTH = 48
 
 # Columns that hold an identifier rather than a quantity: never totalled.
 _NOT_TOTALLED = ("_id", "id", "_no", "term", "days", "number", "count", "loans", "accounts",
-                 "members", "year", "month", "rate")
+                 "members", "year", "month", "rate", "pct")
 
 
 @dataclass
@@ -57,9 +57,17 @@ def _cell_value(value):
     if isinstance(value, (datetime, date)):
         # Excel stores no timezone; a datetime is shown as the local wall-clock time.
         return value.replace(tzinfo=None) if isinstance(value, datetime) else value
-    if isinstance(value, (int, float, str)):
+    if isinstance(value, (int, float)):
         return value
-    return str(value)
+    return _clean(value if isinstance(value, str) else str(value))
+
+
+def _clean(text: str) -> str:
+    """Without the control characters a workbook may not hold. One pasted from Word
+    (a vertical tab) made openpyxl refuse the whole file."""
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+
+    return ILLEGAL_CHARACTERS_RE.sub("", text)
 
 
 def _totalled(key: str, values: list) -> bool:
@@ -105,6 +113,10 @@ def _write_sheet(ws, sheet: Sheet) -> None:
         for col, key in enumerate(keys, start=1):
             raw = record.get(key)
             cell = ws.cell(row=header_row + offset, column=col, value=_cell_value(raw))
+            if cell.data_type == "f":
+                # Text that starts with "=" (a name, a narration, a reference from an
+                # imported file) is text, not a formula for Excel to run.
+                cell.data_type = "s"
             if isinstance(raw, Decimal):
                 cell.number_format = MONEY_FORMAT
             elif isinstance(raw, (date, datetime)):
@@ -114,7 +126,10 @@ def _write_sheet(ws, sheet: Sheet) -> None:
             widths[col - 1] = max(widths[col - 1], min(len(shown), MAX_WIDTH))
 
     last_row = header_row + len(sheet.rows)
-    if sheet.totals:
+    # A total adding ZWG to USD is not a figure in either; a sheet of more than
+    # one currency goes without.
+    currencies = {r.get("currency") or "" for r in sheet.rows if "currency" in r}
+    if sheet.totals and len(currencies) <= 1:
         total_row = last_row + 1
         labelled = False
         for col, key in enumerate(keys, start=1):

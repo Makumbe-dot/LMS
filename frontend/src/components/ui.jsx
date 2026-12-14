@@ -173,16 +173,26 @@ export function Money({ value, danger = false }) {
   return <span className={danger ? 'tag-danger' : undefined}>{value}</span>
 }
 
-/** Page controls for a {count, page, num_pages, page_size} envelope. */
-export function Pager({ meta, onPage, noun = 'rows' }) {
+/** "entries" -> "entry", "loans" -> "loan": the nouns the pager is given. */
+const singular = (noun) => (noun.endsWith('ies') ? `${noun.slice(0, -3)}y` : noun.replace(/s$/, ''))
+
+/**
+ * Page controls for a {count, page, num_pages, page_size} envelope.
+ *
+ * On a single page it only states the count, and not even that when there is
+ * nothing (the table's empty message says so) or when the page header already
+ * gives it (`counted`).
+ */
+export function Pager({ meta, onPage, noun = 'rows', counted = false }) {
   if (!meta || meta.num_pages <= 1) {
-    return meta ? (
+    if (!meta || !meta.count || counted) return null
+    return (
       <div className="pager">
         <span className="pager-info">
-          {meta.count} {noun}
+          {meta.count} {meta.count === 1 ? singular(noun) : noun}
         </span>
       </div>
-    ) : null
+    )
   }
   const from = (meta.page - 1) * meta.page_size + 1
   const to = Math.min(meta.page * meta.page_size, meta.count)

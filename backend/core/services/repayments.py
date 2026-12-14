@@ -87,6 +87,18 @@ def reverse_transaction(loan: Loan, txn: Transaction, user: User, narration: str
         raise BusinessRuleError("Only repayments can be reversed")
     if txn.reversed:
         raise BusinessRuleError("Transaction already reversed")
+    if loan.status == LoanStatus.WRITTEN_OFF:
+        # Its balances have left the book the control accounts reconcile against.
+        raise BusinessRuleError(
+            "The loan has been written off; reverse the money with a manual journal instead")
+    if Transaction.objects.filter(loan=loan, txn_type=TxnType.CAPITALISATION,
+                                  id__gt=txn.id).exists():
+        # The schedule this repayment was allocated to was replaced by the
+        # reschedule, so there is nothing left to un-allocate it from; the ledger
+        # would get the reversal and the loan's balances would not.
+        raise BusinessRuleError(
+            "This repayment was made before the loan was rescheduled and can no longer be "
+            "reversed here")
     # Un-allocate from the LATEST instalments backwards, mirroring the waterfall in reverse.
     p, i, pen = txn.principal_component, txn.interest_component, txn.penalty_component
     chg = txn.charge_component
@@ -105,6 +117,20 @@ def reverse_transaction(loan: Loan, txn: Transaction, user: User, narration: str
         pen -= take
         if ins.balance > 0:
             ins.paid_date = None
+    if p > 0 or i > 0 or chg > 0 or pen > 0:
+        raise BusinessRuleError(
+            "The schedule no longer holds what this repayment paid, so it cannot be reversed")
+    if Transaction.objects.filter(loan=loan, txn_type=TxnType.WAIVER, txn_date=txn.txn_date,
+                                  interest_component__gt=0, id__lt=txn.id,
+                                  narration__startswith="Early settlement").exists():
+        # The payment that settled the loan early, bounced: the borrower owes the
+        # contract again, including the interest rebated for settling. The rebate
+        # posted nothing (interest is income only when collected), so putting it
+        # back posts nothing either.
+        for ins in sched(loan):
+            if ins.interest_rebated > 0:
+                ins.interest_due += ins.interest_rebated
+                ins.interest_rebated = 0
 
     txn.reversed = True
     txn.save(update_fields=["reversed"])
@@ -126,6 +152,8 @@ def reverse_transaction(loan: Loan, txn: Transaction, user: User, narration: str
 
 
 def waive_penalties(loan: Loan, user: User, amount: Decimal, narration: str) -> Transaction:
+    if loan.status != LoanStatus.ACTIVE:
+        raise BusinessRuleError(f"Loan is {loan.status}; penalties can be waived on active loans only")
     amount = q(Decimal(amount))
     if amount > loan.penalties_outstanding:
         raise BusinessRuleError(

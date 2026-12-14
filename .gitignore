@@ -26,3 +26,15 @@ backend/media/
 node_modules/
 frontend/dist/
 npm-debug.log*
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+
+# SSH keys never belong in the repository
+ZINMAD
+ZINMAD.pub
+id_*
+*.pem
+*.key

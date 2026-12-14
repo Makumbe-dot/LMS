@@ -7,14 +7,19 @@ from django.core import signing
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    permission_classes,
+    throttle_classes,
+)
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.throttling import SimpleRateThrottle
 
 from ..audit import audit
 from ..exceptions import BusinessRuleError, NotFound
-from ..models import Branch, OrganisationSetting, User
+from ..models import RIGHT_DESCRIPTIONS, RIGHT_PRESETS, Branch, OrganisationSetting, Right, User
 from ..permissions import IsAdmin
 from ..serializers import (
     ChangePasswordSerializer,
@@ -22,16 +27,33 @@ from ..serializers import (
     MfaCodeSerializer,
     MfaDisableSerializer,
     MfaLoginSerializer,
+    PasswordForgotSerializer,
+    PasswordLinkSerializer,
+    PasswordLinkSetSerializer,
     RefreshSerializer,
     UserCreateSerializer,
     UserSerializer,
     UserUpdateSerializer,
 )
-from ..services import tokens, totp
+from ..services import password_links, tokens, totp
 
 
-class LoginThrottle(ScopedRateThrottle):
+class LoginThrottle(SimpleRateThrottle):
+    """Sign-in attempts per calling address (THROTTLE_LOGIN, 20 a minute).
+
+    Not ScopedRateThrottle: that one takes its scope from the view's
+    `throttle_scope`, which a function view does not have, so it let every
+    request through and this limit never applied."""
     scope = "login"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class PasswordForgotThrottle(LoginThrottle):
+    """"Forgot your password?" per calling address (THROTTLE_PASSWORD_RESET, 10 an
+    hour): each request can send an SMS, which costs money and annoys its owner."""
+    scope = "password_reset"
 
 
 def _register_failure(user: User | None) -> None:
@@ -48,6 +70,9 @@ def _register_failure(user: User | None) -> None:
 
 
 @api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 @transaction.atomic
@@ -64,6 +89,12 @@ def login(request):
 
     existing = User.objects.filter(username=username).first()
     if existing and existing.is_locked:
+        # Only someone with the right password learns that the account is locked;
+        # anyone else gets the reply an unknown username gets, so the lockout
+        # cannot be used to find out which usernames exist.
+        if not existing.check_password(password):
+            return Response({"detail": "Incorrect username or password"},
+                            status=status.HTTP_401_UNAUTHORIZED)
         minutes = max(1, int((existing.locked_until - timezone.now()).total_seconds() // 60) + 1)
         return Response(
             {"detail": f"Too many failed sign-in attempts. Try again in {minutes} minute(s), "
@@ -113,6 +144,9 @@ def _signed_in(user: User) -> Response:
 
 
 @api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 @transaction.atomic
@@ -212,6 +246,9 @@ def mfa_disable(request):
 
 
 @api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
 @permission_classes([AllowAny])
 @throttle_classes([LoginThrottle])
 def refresh(request):
@@ -254,9 +291,16 @@ def refresh(request):
 
     with transaction.atomic():
         # Rotate: the presented token is retired as the new pair is issued, so a
-        # refresh token is good for exactly one use.
-        tokens.revoke(token, user, "rotated on refresh")
-        payload = tokens.issue(user)
+        # refresh token is good for exactly one use. The check above can be passed
+        # by two requests at once; only the one whose retirement is the first to
+        # be written gets a new pair.
+        if not tokens.revoke(token, user, "rotated on refresh"):
+            payload = None
+        else:
+            payload = tokens.issue(user)
+    if payload is None:
+        return Response({"detail": "This session has been signed out. Please sign in again."},
+                        status=status.HTTP_401_UNAUTHORIZED)
     payload["user"] = UserSerializer(user).data
     return Response(payload)
 
@@ -315,7 +359,9 @@ def change_password(request):
         raise BusinessRuleError("The new password must be different from the current one")
     with transaction.atomic():
         user.set_password(new_password)
-        user.save(update_fields=["password"])
+        # Their own choice now, so the temporary one an administrator gave is gone.
+        user.must_change_password = False
+        user.save(update_fields=["password", "must_change_password"])
         # A password change that leaves the old sessions working is not a password
         # change: the usual reason for one is that the old password is compromised.
         tokens.revoke_all(user, "password changed")
@@ -326,12 +372,28 @@ def change_password(request):
         # The caller's own token was just invalidated too, so hand back a new pair
         # rather than bouncing them to the sign-in screen for doing the right thing.
         **fresh,
+        "user": UserSerializer(user).data,
     })
 
 
 @api_view(["GET"])
 def me(request):
     return Response(UserSerializer(request.user).data)
+
+
+@api_view(["GET"])
+def rights(request):
+    """The access rights an administrator can grant, and the old roles' sets of
+    them as starting points. Any signed-in user may read it: it is the names of
+    the rights, so My account can show a user their own."""
+    return Response({
+        "rights": [{"code": r.value, "label": r.label, "description": RIGHT_DESCRIPTIONS[r]}
+                   for r in Right],
+        "presets": [{"code": code, "label": code.replace("_", " ").capitalize(),
+                     "rights": [r.value for r in held]}
+                    for code, held in RIGHT_PRESETS.items()],
+        "default_approval_limit": OrganisationSetting.load().officer_approval_limit,
+    })
 
 
 @api_view(["GET", "POST"])
@@ -344,8 +406,137 @@ def users(request):
     body.is_valid(raise_exception=True)
     with transaction.atomic():
         user = body.save()
-        audit(request.user, "create", "user", user.id, f"{user.username} ({user.role})")
-    return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
+        audit(request.user, "create", "user", user.id,
+              f"{user.username} ({user.role}; rights: {', '.join(user.effective_rights()) or 'none'})")
+    data = UserSerializer(user).data
+    if not user.has_usable_password():
+        data["password_link"] = _issue_link(request, user)
+    return Response(data, status=status.HTTP_201_CREATED)
+
+
+def _issue_link(request, user: User) -> dict:
+    """Make a link for the user to choose a password, try to send it, and hand it
+    to the administrator either way: until email or SMS is connected, they pass it
+    on themselves. An invitation until the user has a password, a reset after."""
+    kind = password_links.RESET if user.has_usable_password() else password_links.INVITE
+    url = password_links.link_for(user, kind, request)
+    delivery = password_links.deliver(user, kind, url)
+    audit(request.user, "password_link", "user", user.id,
+          f"{kind} link for {user.username}: {delivery['note']}")
+    return {"url": url, "kind": kind, "expires_in": password_links.describe_lifetime(kind),
+            **delivery}
+
+
+@api_view(["POST"])
+@permission_classes([IsAdmin])
+def user_password_link(request, user_id: int):
+    """The administrator's "send a password link" for one user."""
+    user = User.objects.filter(pk=user_id).first()
+    if not user:
+        raise NotFound("User not found")
+    if not user.is_active:
+        raise BusinessRuleError("This account is disabled. Make it active first.")
+    return Response(_issue_link(request, user))
+
+
+FORGOT_COOLDOWN_SECONDS = 300
+FORGOT_ANSWER = ("If that matches an account with an email address or phone number on file, a "
+                 "link to choose a new password is on its way. It expires in {valid}. If nothing "
+                 "arrives, ask your administrator.")
+
+
+@api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([PasswordForgotThrottle])
+def password_forgot(request):
+    """"Forgot your password?": a reset link to the account's own email or phone.
+
+    The answer is the same whether or not anything matched, so the page cannot be
+    used to find out which usernames or addresses exist. One link per account per
+    five minutes, so it cannot be used to flood someone's phone either.
+    """
+    from django.core.cache import cache
+    from django.db.models import Q
+
+    body = PasswordForgotSerializer(data=request.data)
+    body.is_valid(raise_exception=True)
+    identifier = body.validated_data["identifier"].strip()
+    answer = {"detail": FORGOT_ANSWER.format(
+        valid=password_links.describe_lifetime(password_links.RESET))}
+    if not identifier:
+        return Response(answer)
+
+    matches = User.objects.filter(Q(username__iexact=identifier) | Q(email__iexact=identifier),
+                                  is_active=True)[:3]
+    for user in matches:
+        if not cache.add(f"password-forgot:{user.id}", 1, FORGOT_COOLDOWN_SECONDS):
+            continue
+        # A reset, even for someone never set up: the invitation is the
+        # administrator's to send, with its longer lifetime.
+        url = password_links.link_for(user, password_links.RESET, request)
+        delivery = password_links.deliver(user, password_links.RESET, url)
+        audit(None, "password_forgot", "user", user.id,
+              f"{user.username}: {delivery['note']}")
+    return Response(answer)
+
+
+@api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([LoginThrottle])
+def password_link_check(request):
+    """Who a link is for, so the page can greet them before they type anything."""
+    body = PasswordLinkSerializer(data=request.data)
+    body.is_valid(raise_exception=True)
+    try:
+        user, kind = password_links.check_token(body.validated_data["token"])
+    except password_links.LinkError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response({"username": user.username, "full_name": user.full_name, "kind": kind})
+
+
+@api_view(["POST"])
+# No authentication: a stale token left in the browser must not turn this
+# public call into a 401 ("your session has expired") before it is even read.
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([LoginThrottle])
+def password_link_set(request):
+    """Choose the password. The link is spent by it, every session the account
+    had is ended, and any lockout is cleared. Two-factor sign-in stays as it was."""
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.exceptions import ValidationError as DjangoValidationError
+
+    body = PasswordLinkSetSerializer(data=request.data)
+    body.is_valid(raise_exception=True)
+    with transaction.atomic():
+        try:
+            # Locked, so two tabs submitting the same link cannot both succeed.
+            user, kind = password_links.check_token(body.validated_data["token"],
+                                                    for_update=True)
+        except password_links.LinkError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        password = body.validated_data["password"]
+        try:
+            validate_password(password, user=user)
+        except DjangoValidationError as exc:
+            return Response({"detail": " ".join(exc.messages), "password": list(exc.messages)},
+                            status=status.HTTP_400_BAD_REQUEST)
+        user.set_password(password)
+        user.must_change_password = False
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        user.save(update_fields=["password", "must_change_password", "failed_login_attempts",
+                                 "locked_until"])
+        tokens.revoke_all(user, "password set from a link")
+        audit(user, "password_set_by_link", "user", user.id, f"{user.username} ({kind})")
+    return Response({"detail": "Your password is set. Sign in with it now.",
+                     "username": user.username})
 
 
 @api_view(["PATCH"])
@@ -384,10 +575,21 @@ def user_detail(request, user_id: int):
         revoke_reasons.append("account disabled")
     if data.get("role") and data["role"] != user.role:
         revoke_reasons.append(f"role changed from {user.role} to {data['role']}")
+    # Rights are read from the user's row on every request, so a change takes effect
+    # at once without ending anyone's session. The audit row says what changed.
+    rights_note = ""
+    if "rights" in data:
+        before, after = set(user.rights or []), set(data["rights"])
+        granted, removed = sorted(after - before), sorted(before - after)
+        rights_note = "".join([f" granted: {', '.join(granted)}." if granted else "",
+                               f" removed: {', '.join(removed)}." if removed else ""])
 
     with transaction.atomic():
         if password:
             user.set_password(password)
+            # The administrator knows it, so the user must replace it at sign-in;
+            # an administrator setting their own has nobody else who knows it.
+            user.must_change_password = user != request.user
         if unlock:
             user.locked_until = None
             user.failed_login_attempts = 0
@@ -406,6 +608,6 @@ def user_detail(request, user_id: int):
         changed = (list(data) + (["password"] if password else []) + (["unlock"] if unlock else [])
                    + (["two-factor reset"] if reset_mfa else []))
         audit(request.user, "update", "user", user.id,
-              str(changed) + (f" — sessions ended ({'; '.join(revoke_reasons)})"
+              str(changed) + rights_note + (f" — sessions ended ({'; '.join(revoke_reasons)})"
                               if revoke_reasons else ""))
     return Response(UserSerializer(user).data)

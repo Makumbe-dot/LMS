@@ -1,0 +1,110 @@
+# Production overrides for one Linux server, on top of docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# deploy/release.sh runs exactly that; see deploy/README.md for the whole runbook.
+#
+# What changes from the workstation setup:
+#   * SQL Server runs as Express, the free edition licensed for production.
+#   * One way in from the internet, chosen by COMPOSE_PROFILES in .env:
+#       caddy  - Caddy listens on 80 and 443 and fetches the HTTPS certificate
+#                from Let's Encrypt by itself (the default: no other account);
+#       tunnel - nothing listens at all; visitors arrive through a Cloudflare
+#                Tunnel, which the cloudflared container dials out to.
+#     Either way nginx itself is reachable from the server only, on
+#     127.0.0.1:8080, for checks with curl.
+#   * The backend's health check presents the public hostname over "HTTPS", as a
+#     real request does, so ALLOWED_HOSTS and the SSL redirect stay strict.
+
+services:
+  sqlserver:
+    environment:
+      MSSQL_PID: Express
+      # Express takes what it can up to its own cap; keep the rest for the others.
+      MSSQL_MEMORY_LIMIT_MB: ${MSSQL_MEMORY_LIMIT_MB:-2048}
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  db-init:
+    logging: *logging
+
+  backend:
+    environment:
+      DEBUG: "0"
+      SECURE_SSL_REDIRECT: "1"
+      # Caddy (or Cloudflare) writes the client's address into X-Forwarded-For and
+      # nginx adds Caddy's (or cloudflared's), so the client is two addresses back.
+      # Checked at go-live.
+      NUM_PROXIES: "2"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os, urllib.request as u;
+          host = os.environ['ALLOWED_HOSTS'].split(',')[0].strip();
+          u.urlopen(u.Request('http://localhost:8000/api/health',
+          headers={'Host': host, 'X-Forwarded-Proto': 'https'}), timeout=5)
+      # gunicorn only listens once `migrate` has finished, and the first release
+      # (or one with a data migration) takes minutes: give it ten before `up`
+      # calls the backend unhealthy and gives up on the release.
+      start_period: 600s
+    logging: *logging
+
+  frontend:
+    ports: !override
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
+    logging: *logging
+
+  jobs:
+    environment:
+      DEBUG: "0"
+      SECURE_SSL_REDIRECT: "1"
+      NUM_PROXIES: "2"
+    logging: *logging
+
+  # The way in with COMPOSE_PROFILES=caddy: HTTPS for SITE_ADDRESS (the first
+  # name in ALLOWED_HOSTS), with the certificate fetched and renewed by itself,
+  # and plain HTTP redirected to it. Caddy ignores any X-Forwarded-For a client
+  # sends and writes the real address, so a forged header fools neither the
+  # rate limits nor the evidence.
+  caddy:
+    image: caddy:2
+    profiles: ["caddy"]
+    command: ["caddy", "reverse-proxy", "--from", "https://${SITE_ADDRESS:-localhost}", "--to", "frontend:80"]
+    ports:
+      - "80:80"
+      - "443:443"
+      # HTTP/3 runs over UDP. Caddy tells every browser it speaks it (the Alt-Svc
+      # header), so this has to be reachable too: with it closed, a browser that
+      # takes up the offer gets no answer at all, and iPhone Safari is slow to give
+      # up and go back to TCP, so the page does not load on the phone.
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    restart: unless-stopped
+    logging: *logging
+
+  # The way in with COMPOSE_PROFILES=tunnel. In the Cloudflare dashboard the
+  # tunnel's public hostname points at http://frontend:80.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - frontend
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  # Caddy's certificates and account key, kept across restarts so Let's Encrypt is
+  # not asked again (it limits how often it will issue for one name).
+  caddy_data:
+  caddy_config:
