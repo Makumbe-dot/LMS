@@ -390,12 +390,12 @@ export default function BorrowerDetail() {
                     [
                       'Cash flow a month',
                       <span key="cf">
-                        Sales {money(b.monthly_sales)} − stock {money(b.monthly_cost_of_sales)} − costs{' '}
-                        {money(b.monthly_expenses)} − other lenders {money(b.monthly_other_repayments)}
+                        Sales {money(b.monthly_sales, b.income_currency || undefined)} − stock {money(b.monthly_cost_of_sales, b.income_currency || undefined)} − costs{' '}
+                        {money(b.monthly_expenses, b.income_currency || undefined)} − other lenders {money(b.monthly_other_repayments, b.income_currency || undefined)}
                       </span>,
                     ],
                   ]),
-              [employed ? 'Net salary' : 'Net monthly income', money(b.net_salary)],
+              [employed ? 'Net salary' : 'Net monthly income', money(b.net_salary, b.income_currency || undefined)],
               [employed ? 'Payday' : 'Pays on', `Day ${b.payday} of the month`],
               ['Active loans', b.active_loans],
               ['Total outstanding', <strong key="o">{money(b.total_outstanding)}</strong>],

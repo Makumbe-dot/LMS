@@ -25,7 +25,12 @@ export function currencyOptions(listing, current = '') {
   for (const c of listing?.currencies || []) {
     if (seen.has(c.code) || (!c.rate && c.code !== current)) continue
     seen.add(c.code)
-    options.push({ value: c.code, label: c.rate ? `${c.code} at ${c.rate} ${base}` : c.code })
+    // In the Reserve Bank's terms: ZWG 26.7543 to USD 1, its mid rate.
+    const quoted = Number(c.quoted_rate) || (Number(c.rate) ? 1 / Number(c.rate) : 0)
+    options.push({
+      value: c.code,
+      label: quoted ? `${c.code} (${quoted.toFixed(4)} per ${base}, RBZ mid)` : c.code,
+    })
   }
   const kept = current && current !== base ? String(current).toUpperCase() : ''
   if (kept && !seen.has(kept)) options.push({ value: kept, label: kept })

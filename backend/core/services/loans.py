@@ -213,7 +213,9 @@ def quote(product: LoanProduct, principal: Decimal, term: int,
     aff_pct = affordable = None
     cap = income_cap(product, borrower)
     if borrower and borrower.net_salary and borrower.net_salary > 0:
-        aff_pct = q(per_month_base / borrower.net_salary * 100)
+        # Both sides in the organisation's currency, at the day's rates: a ZiG
+        # salary against a USD instalment, or the other way round.
+        aff_pct = q(per_month_base / borrower.income_in_base(disb) * 100)
         affordable = aff_pct <= cap
     return {
         "currency": currency,

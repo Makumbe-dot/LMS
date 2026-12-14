@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useToast } from '../components/Toast.jsx'
 import { Check, ErrorBanner, Field, Loading, PageHeader } from '../components/ui.jsx'
 import { patch, post } from '../lib/api.js'
+import CurrencySelect from '../components/CurrencySelect.jsx'
 import { INCOME_SOURCES, getCurrency, money, today } from '../lib/format.js'
 import { useOrg } from '../lib/org.jsx'
 import { useApi } from '../lib/useApi.js'
@@ -22,6 +23,8 @@ const BLANK = {
   job_title: '',
   // Money starts blank, not at "0", so a figure is typed in rather than after a nought.
   net_salary: '',
+  // Blank: the organisation's currency. A ZiG earner's income is entered in ZiG.
+  income_currency: '',
   payday: '25',
   income_source: 'employed',
   business_name: '',
@@ -90,6 +93,7 @@ export default function BorrowerForm() {
   const [busy, setBusy] = useState(false)
   const employed = (values.income_source || 'employed') === 'employed'
   const netIncome = businessNet(values)
+  const incomeCurrency = values.income_currency || getCurrency()
 
   useEffect(() => {
     if (!existing) return
@@ -213,6 +217,13 @@ export default function BorrowerForm() {
                 </option>
               ))}
             </Field>
+            <CurrencySelect
+              label="Income paid in"
+              name="income_currency"
+              value={values.income_currency || ''}
+              onChange={(code) => setValues((current) => ({ ...current, income_currency: code }))}
+              hint="Affordability converts it at the day's rate, whatever the loan's currency"
+            />
             {employed ? (
               <>
                 <Field label="Employer" value={values.employer || ''} onChange={set('employer')} />
@@ -220,7 +231,7 @@ export default function BorrowerForm() {
                        hint="For payroll deduction" />
                 <Field label="Job title" value={values.job_title || ''} onChange={set('job_title')} />
                 <Field
-                  label={`Net monthly salary (${getCurrency()})`}
+                  label={`Net monthly salary (${incomeCurrency})`}
                   type="number"
                   step="0.01"
                   min="0"
@@ -262,7 +273,7 @@ export default function BorrowerForm() {
 
           {!employed ? (
             <div className="worksheet">
-              <h4>Cash flow in an ordinary month ({getCurrency()})</h4>
+              <h4>Cash flow in an ordinary month ({incomeCurrency})</h4>
               <div className="grid cols-4">
                 <Field label="Sales" type="number" step="0.01" min="0" value={values.monthly_sales}
                        onChange={set('monthly_sales')} />
@@ -277,12 +288,12 @@ export default function BorrowerForm() {
               </div>
               {netIncome > 0 || !(Number(values.net_salary) > 0) ? (
                 <p className="worksheet-total">
-                  Net monthly income <strong>{money(netIncome)}</strong>
+                  Net monthly income <strong>{money(netIncome, incomeCurrency)}</strong>
                   <span className="muted"> · what the affordability check uses on every application</span>
                 </p>
               ) : (
                 <p className="worksheet-total">
-                  Stated income <strong>{money(values.net_salary)}</strong>
+                  Stated income <strong>{money(values.net_salary, incomeCurrency)}</strong>
                   <span className="muted"> · used until the worksheet is filled in</span>
                 </p>
               )}

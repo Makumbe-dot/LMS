@@ -257,3 +257,28 @@ class RbzRateTests(LoanFixtures):
         response = self.admin.post("/api/currencies/rates", {
             "code": "ZWG", "rate_date": "2026-12-11"}, format="json")
         self.assertEqual(response.status_code, 400)
+
+    def test_a_zig_salary_is_measured_against_the_instalment_at_the_rbz_rate(self):
+        self.admin.post("/api/currencies/rates", {
+            "code": "ZWG", "rate_date": "2026-01-01", "quoted_rate": "25.0000"}, format="json")
+        usd = self.make_borrower(net_salary=1000)
+        zig = self.make_borrower(net_salary=25000, income_currency="zwg")
+        self.assertEqual(zig["income_currency"], "ZWG")
+
+        def affordability(borrower):
+            response = self.officer.post("/api/loans/quote", {
+                "product_id": self.product["id"], "principal": 1000, "term_months": 6,
+                "borrower_id": borrower["id"]}, format="json")
+            self.assertEqual(response.status_code, 200, response.content)
+            return response.json()["affordability_pct"]
+
+        # ZWG 25,000 at 25 to the dollar is USD 1,000: the same share of income.
+        self.assertEqual(affordability(zig), affordability(usd))
+
+    def test_an_income_currency_needs_a_rate(self):
+        response = self.officer.post("/api/borrowers", {
+            "first_name": "No", "last_name": "Rate", "national_id": "63-999999Z63",
+            "phone": "0771999999", "net_salary": 1000, "income_currency": "ZAR",
+            "payday": 25}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("No exchange rate for ZAR", response.json()["detail"])

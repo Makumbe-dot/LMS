@@ -595,6 +595,11 @@ class Borrower(models.Model):
     # (save() works it out). Affordability and the scorecard read this one figure.
     # The column keeps its first name; the API and SQL views already use it.
     net_salary = models.DecimalField(default=ZERO, **MONEY)
+    # The currency the borrower is paid or trades in, for the salary and the cash-flow
+    # worksheet alike. Blank: the organisation's own. Affordability converts it at
+    # the rate of the day, so a ZiG earner's income is measured against an instalment
+    # in whatever currency the loan is in.
+    income_currency = models.CharField(max_length=8, blank=True, default="")
     payday = models.IntegerField(
         default=25,
         validators=[MinValueValidator(1), MaxValueValidator(31)],
@@ -657,6 +662,12 @@ class Borrower(models.Model):
     @property
     def is_employed(self) -> bool:
         return self.income_source in ("", None, IncomeSource.EMPLOYED)
+
+    def income_in_base(self, on: date | None = None) -> Decimal:
+        """Net monthly income in the organisation's currency, at the rate for `on`."""
+        from .services import fx
+
+        return fx.to_base(self.net_salary or ZERO, fx.rate_on(self.income_currency, on))
 
     @property
     def business_net_income(self) -> Decimal:

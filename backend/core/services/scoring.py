@@ -202,7 +202,7 @@ def score_application(borrower, product, principal: Decimal, term: int,
     for name, weight, (points, reason) in [
         *history,
         ("Affordability", 25, _affordability_points(
-            instalment, borrower.net_salary, income_cap(product, borrower),
+            instalment, borrower.income_in_base(as_of), income_cap(product, borrower),
             "net salary" if borrower.is_employed else "net business income")),
         ("Current arrears", 20, _arrears_points(borrower, as_of)),
         (("Employment", 15, _employment_points(borrower)) if borrower.is_employed

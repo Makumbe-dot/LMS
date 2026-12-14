@@ -255,7 +255,7 @@ BUSINESS_FIELDS = [
 
 BORROWER_FIELDS = [
     "first_name", "last_name", "national_id", "date_of_birth", "gender", "phone", "email",
-    "address", "employer", "employee_no", "job_title", "net_salary", "payday",
+    "address", "employer", "employee_no", "job_title", "net_salary", "income_currency", "payday",
     "kyc_verified", "preferred_channel", "is_blacklisted", "is_pep", "notes", "branch",
     "bank_name", "bank_branch", "bank_account_no", "bank_account_name", "mobile_wallet",
     *BUSINESS_FIELDS,
@@ -311,7 +311,8 @@ class BureauEnquirySerializer(serializers.ModelSerializer):
 
 # Text fields a borrower may leave empty, which the forms send as null.
 BLANKABLE = ("bank_name", "bank_branch", "bank_account_no", "bank_account_name", "mobile_wallet",
-             "business_name", "business_sector", "business_registration_no", "business_address")
+             "business_name", "business_sector", "business_registration_no", "business_address",
+             "income_currency")
 WORKSHEET = ("monthly_sales", "monthly_cost_of_sales", "monthly_expenses",
              "monthly_other_repayments", "net_salary")
 
@@ -342,6 +343,18 @@ class _IncomeChecks:
         for key in WORKSHEET:
             if key in attrs and attrs[key] is not None and attrs[key] < 0:
                 raise serializers.ValidationError({key: "Cannot be negative"})
+        if "income_currency" in attrs:
+            from .services import fx
+
+            code = fx.normalise(attrs["income_currency"])
+            if code == fx.base_currency():
+                code = ""
+            # A currency with no rate could not be measured against an instalment.
+            if code and fx.rate_on(code, strict=False) is None:
+                raise serializers.ValidationError({
+                    "income_currency": f"No exchange rate for {code} yet. Add today's RBZ rate "
+                                       "on the Currencies page first."})
+            attrs["income_currency"] = code
         source = value("income_source") or IncomeSource.EMPLOYED
         if source != IncomeSource.EMPLOYED:
             if not (value("business_name") or "").strip():
@@ -374,7 +387,8 @@ class BorrowerUpdateSerializer(_IncomeChecks, _BlankNotNull, serializers.ModelSe
         # run again when the date of birth is corrected.
         fields = ["first_name", "last_name", "date_of_birth", "gender", "phone", "email",
                   "address", "employer",
-                  "employee_no", "job_title", "net_salary", "payday", "kyc_verified",
+                  "employee_no", "job_title", "net_salary", "income_currency", "payday",
+                  "kyc_verified",
                   "preferred_channel", "is_blacklisted", "is_pep", "notes", "branch",
                   "bank_name", "bank_branch", "bank_account_no", "bank_account_name", "mobile_wallet",
                   *BUSINESS_FIELDS]
